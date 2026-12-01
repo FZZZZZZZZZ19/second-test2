@@ -91,17 +91,17 @@ int main(void) {
     camera_error=1; assert(!camera_frame_init() && camera_frame_init_status()==1);
     assert(!camera_frame_acquire(&no_frame));
     camera_error=0; assert(camera_frame_set_running(true) && camera_frame_init_status()==0);
-    param_defaults(&g_app_param); s.mode=RUN_STATIC_DEBUG; s.config_ok=true; s.feedback.delta[1]=-6;
+    param_defaults(&g_app_param); s.mode=RUN_STATIC_DEBUG; s.feedback.delta[1]=-6;
     assert(camera_frame_init()); assert(camera_frame_set_running(false)); debug_view_init(); poll(100);
     snapshot("build/host/menu-main.pgm");
     assert(screen[16][0]==0 && screen[48][0]==255); /* selected row is inverted */
     unsigned tiles_before=rgb_tiles; poll(100); assert(rgb_tiles==tiles_before); /* static UI does not repaint */
     hold(); assert(capture && requests==REQ_TRACK_START);
-    assert_tune_element_row("state:- flag:-");
+    assert_tune_element_row("k0.000 ok");
     requests=0; s.mode=RUN_TUNE_WAIT; s.session_id++; poll(5);
     assert(capture && requests==0);
-    s.mode=RUN_TUNE_RUNNING; poll(100);
-    assert_text_row(0,"run 1.00m/s",false);
+    s.mode=RUN_TUNE_RUNNING; s.speed_plan_mps=1.0f; poll(100);
+    assert_text_row(0,"run 1.000m/s",false);
     mt9v03x_image[0][0]=11; mt9v03x_image[119][187]=59;
     mt9v03x_image[0][29]=255; mt9v03x_image[0][30]=17;
     mt9v03x_image[0][157]=23; mt9v03x_image[0][158]=255;
@@ -115,7 +115,7 @@ int main(void) {
     assert(f.pixels[0]==11 && f.pixels[30]==17); /* owned frame stays stable */
     debug_view_frame(&f,&s,v,(VisionElementDebug){4,11,true});
     assert(images==1 && red_lines==4);
-    assert_tune_element_row("state:4 flag:11");
+    assert_tune_element_row("k0.000 s4 f11");
     FrameView next_frame=f; next_frame.frame_id++;
     poll(33); debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
     assert(images==1); /* Main-menu start uses track tune's preview period. */
@@ -127,29 +127,30 @@ int main(void) {
     unsigned count=resumes; camera_frame_on_done_isr(); assert(!camera_frame_acquire(&f) && count==resumes);
     s.mode=RUN_STATIC_DEBUG; requests=0;
     click(); hold(); snapshot("build/host/menu-para.pgm"); /* para */
-    hold(); hold(); assert(grid_cells>=16); snapshot("build/host/menu-keypad.pgm"); /* vision -> omega Kp */
+    hold(); for(unsigned j=0;j<5;j++) click(); hold(); /* drive -> lat accel */
+    assert(grid_cells>=16); snapshot("build/host/menu-keypad.pgm");
     unsigned tile_count=rgb_tiles; poll(100); assert(tile_count==rgb_tiles);
     way(6); poll(100); assert(rgb_tiles>tile_count); /* grid selection repaint */
     way(2); way(1); /* input 1 */
     way(6); way(6); way(6); /* DEL */
     way(4); way(4); way(4); way(2); /* SAVE */
-    way(1); /* save -> vision */
-    assert(g_app_param.lateral_kp==1);
-    hold(); /* reopen omega Kp, input 2 and SAVE */
+    way(1); /* save -> drive */
+    assert(g_app_param.lat_accel_mps2==1);
+    hold(); /* reopen lat accel, input 2 and SAVE */
     way(6); way(1); way(4); way(4); way(4); way(6);
     save_ok=false; unsigned attempts=saves;
-    way(1); assert(saves==attempts+1 && g_app_param.lateral_kp==1); /* failure leaves RAM unchanged */
+    way(1); assert(saves==attempts+1 && g_app_param.lat_accel_mps2==1); /* failure leaves RAM unchanged */
     snapshot("build/host/menu-save-error.pgm");
     save_ok=true; poll(600); attempts=saves;
     key=1; poll(1); poll(40);
-    assert(saves==attempts+1 && g_app_param.lateral_kp==2);
+    assert(saves==attempts+1 && g_app_param.lat_accel_mps2==2);
     poll(1500); assert(saves==attempts+1); /* held center cannot save or enter again after clock reset */
     key=7; poll(1); poll(40);
     AppParam from_save; uint32_t saved_seq;
-    assert(param_decode(record,&from_save,&saved_seq) && from_save.lateral_kp==2);
+    assert(param_decode(record,&from_save,&saved_seq) && from_save.lat_accel_mps2==2);
     hold(); way(1); back(); /* type but KEY1 cancels */
-    assert(g_app_param.lateral_kp==2 && saves==attempts+1);
-    click(); click(); click(); hold(); /* camera calibration */
+    assert(g_app_param.lat_accel_mps2==2 && saves==attempts+1);
+    back(); click(); click(); click(); hold(); /* drive -> para -> camera calibration */
     snapshot("build/host/menu-camera-cal.pgm");
     for(unsigned j=0;j<7;j++) { click(); }
     hold(); /* ground_h7 */
@@ -159,19 +160,20 @@ int main(void) {
     way(5); way(5); way(5); way(2); way(1); /* 1 */
     way(4); way(4); way(4); way(6); way(6); way(1); /* SAVE */
     assert(fabsf(g_app_param.ground_h7+.000001f)<1e-12f);
-    hold(); snapshot("build/host/menu-camera-value.pgm"); back(); back(); back(); /* preserve all parent positions */
-    attempts=saves; click(); click(); click(); hold(); assert(saves==attempts+1); /* save without inventing geometry */
+    hold(); snapshot("build/host/menu-camera-value.pgm"); back(); back(); /* keypad -> camera calib -> para */
+    attempts=saves; click(); hold(); assert(saves==attempts+1); /* para -> save to flash */
     AppParam loaded; uint32_t sequence;
-    assert(param_decode(record,&loaded,&sequence) && loaded.wheel_left_m==0 && !param_can_arm(&loaded,false));
-    way(5); hold(); /* para hardware */
+    assert(param_decode(record,&loaded,&sequence) && param_valid(&loaded) && fabsf(loaded.ground_h7+.000001f)<1e-12f);
+    way(5); way(5); hold(); /* para hardware */
     snapshot("build/host/menu-hardware.pgm");
-    hold(); /* body length keyboard: enter 300 mm */
+    hold(); /* wheel track keyboard: enter 300 mm */
     way(6); way(6); way(1); way(2); way(2); way(4); way(4); way(4); way(6);
     way(1); way(1); way(6); way(1); /* SAVE */
-    assert(fabsf(g_app_param.body_length_m-.3f)<1e-6f);
+    assert(fabsf(g_app_param.track_m-.3f)<1e-6f);
     click(); click(); click(); hold(); back(); /* wheel track edit cancellation preserves cursor */
     snapshot("build/host/menu-hardware-back.pgm");
     back(); back(); /* hardware -> para(hardware), para -> main(para) */
+    g_app_param.wheel_left_m=0; /* unmeasured geometry */
     click(); hold(); /* main control */
     click(); click(); hold(); /* Invalid configuration cannot start VOFA or run30. */
     assert(!(requests&(REQ_RUN30|REQ_SPEED_DEBUG)));
@@ -180,8 +182,8 @@ int main(void) {
     back(); /* KEY1 live back stops -> control */
     s.mode=RUN_STATIC_DEBUG; s.duty[0]=s.duty[1]=0; requests=0;
     g_app_param.wheel_left_m=g_app_param.wheel_right_m=.06f;
-    g_app_param.track_m=.15f; g_app_param.axle_m=.1f; g_app_param.counts_left=g_app_param.counts_right=100;
-    g_app_param.calibration_mask=0; g_app_param.debug_speed_mps=.1f; s.feedback.valid=true;
+    g_app_param.track_m=.15f; g_app_param.counts_left=g_app_param.counts_right=100;
+    g_app_param.debug_speed_mps=.1f; s.feedback.valid=true;
     hold(); assert(requests&REQ_SPEED_DEBUG);
     poll(20); assert(packets>0); snapshot("build/host/menu-live.pgm");
     back(); count=packets; poll(100); assert(packets==count && !capture);
@@ -197,7 +199,7 @@ int main(void) {
     back(); assert(requests&REQ_HALT);
     requests=0; click(); hold(); /* run 5 -> track tune */
     assert(capture && requests==REQ_TRACK_TUNE);
-    assert_tune_element_row("state:- flag:-");
+    assert_tune_element_row("k0.000 ok");
     s.stamp_ms++; poll(5); /* An unrelated tick does not acknowledge the request. */
     assert(capture);
     s.mode=RUN_TUNE_WAIT; s.session_id++; poll(5);
@@ -205,15 +207,15 @@ int main(void) {
     unsigned tune_images=images, tune_red_lines=red_lines;
     debug_view_frame(&f,&s,v,(VisionElementDebug){4,11,true});
     assert(images==tune_images+1 && red_lines==tune_red_lines+4);
-    assert_tune_element_row("state:4 flag:11");
+    assert_tune_element_row("k0.000 s4 f11");
     s.mode=RUN_TUNE_RUNNING; s.stamp_ms++; s.tune_remaining_ms=3500; poll(5);
     debug_view_frame(&f,&s,v,(VisionElementDebug){2,3,true});
     assert(images==tune_images+1); /* Throttled preview. */
-    assert_tune_element_row("state:4 flag:11");
+    assert_tune_element_row("k0.000 s4 f11");
     poll(100); debug_view_frame(&next_frame,&s,v,(VisionElementDebug){2,3,true});
     assert(images==tune_images+2);
-    assert_text_row(0,"3.5s 1.00m/s",false);
-    assert_tune_element_row("state:2 flag:3");
+    assert_text_row(0,"3.5s 1.000m/s",false);
+    assert_tune_element_row("k0.000 s2 f3");
     unsigned retry_resumes=resumes;
     s.mode=RUN_TUNE_WAIT; s.reason=STOP_VISION; s.session_id++; poll(100);
     assert(capture && resumes==retry_resumes);
@@ -221,7 +223,7 @@ int main(void) {
     assert(!capture);
     poll(100); debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
     assert(images==tune_images+2);
-    assert_tune_element_row("state:2 flag:3");
+    assert_tune_element_row("k0.000 s2 f3");
     back(); assert(requests&REQ_HALT);
     click(); hold(); /* track tune -> speed LPF */
     assert(g_app_param.flags & APP_FLAG_SPEED_LPF_OFF);

@@ -1,0 +1,66 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "path_ground.h"
+#include <math.h>
+#include <string.h>
+/* A gap this large between neighbouring pixels means the contour jumped to another line. */
+#define MAX_GAP_M 0.15f
+#define MAX_FIRST_GAP_M 0.50f
+#define MIN_SAMPLES 3u
+
+static bool project(const AppParam *p, float u, float v, float *x, float *z) {
+    float w = p->ground_h6 * u + p->ground_h7 * v + 1;
+    if (!isfinite(w) || fabsf(w) < 1e-6f)
+        return false;
+    *x = (p->ground_h0 * u + p->ground_h1 * v + p->ground_h2) / w;
+    *z = (p->ground_h3 * u + p->ground_h4 * v + p->ground_h5) / w - VISION_FORWARD_OFFSET_M;
+    return isfinite(*x) && isfinite(*z);
+}
+
+bool path_ground_build(const AppParam *p, const int16_t *xy, int count, VisionOutput *out) {
+    if (!p || !xy || !out || count < 2)
+        return false;
+    float h[] = {p->ground_h0, p->ground_h1, p->ground_h2, p->ground_h3,
+                 p->ground_h4, p->ground_h5, p->ground_h6, p->ground_h7};
+    for (unsigned i = 0; i < 8; i++)
+        if (!isfinite(h[i]))
+            return false;
+    float det = h[0] * (h[4] - h[5] * h[7]) - h[1] * (h[3] - h[5] * h[6]) +
+                h[2] * (h[3] * h[7] - h[4] * h[6]);
+    if (!isfinite(det) || fabsf(det) < 1e-12f)
+        return false;
+    out->path_x[0] = 0;
+    out->path_z[0] = 0;
+    unsigned n = 1;
+    float prev_x = 0, prev_z = 0, remaining = VISION_PATH_STEP_M;
+    bool first = true;
+    for (int i = 0; i < count && n < VISION_PATH_MAX; i++) {
+        float qx, qz;
+        int u = xy[2 * i], v = xy[2 * i + 1];
+        if (u < 0 || u >= (int)APP_WIDTH || v < 0 || v >= (int)APP_HEIGHT ||
+            !project(p, (float)u, (float)v, &qx, &qz))
+            continue;
+        float seg = hypotf(qx - prev_x, qz - prev_z);
+        if (seg < 1e-4f)
+            continue;
+        if (seg > (first ? MAX_FIRST_GAP_M : MAX_GAP_M))
+            break;
+        first = false;
+        while (seg >= remaining && n < VISION_PATH_MAX) {
+            float t = remaining / seg;
+            prev_x += (qx - prev_x) * t;
+            prev_z += (qz - prev_z) * t;
+            out->path_x[n] = prev_x;
+            out->path_z[n] = prev_z;
+            n++;
+            seg = hypotf(qx - prev_x, qz - prev_z);
+            remaining = VISION_PATH_STEP_M;
+        }
+        remaining -= seg;
+        prev_x = qx;
+        prev_z = qz;
+    }
+    if (n < MIN_SAMPLES)
+        return false;
+    out->path_count = (uint8_t)n;
+    return true;
+}

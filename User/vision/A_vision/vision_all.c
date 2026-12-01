@@ -1656,3 +1656,16 @@ bool team_vision_points(const FrameView *frame, int preview_px, TeamPixel points
     points[2]=(TeamPixel){X2,Y2};
     return true;
 }
+
+/* Read-only view of the centreline traced in the latest frame: x,y pairs in native pixels, near to far.
+ * Returns NULL when the last frame reused a cached line: the centreline then belongs to an older frame. */
+const int16_t *team_vision_path(int *count)
+{
+    if (!count || !is_have_line || final_statics <= 5) {
+        if (count)
+            *count = 0;
+        return 0;
+    }
+    *count = final_statics;
+    return &final_line[0][0];
+}

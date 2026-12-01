@@ -31,13 +31,15 @@ static void styled_line(unsigned row, const char *text, unsigned scale, bool sel
     strcpy(row_cache[row], clipped); row_style[row] = style; row_valid[row] = true;
 }
 static void line(unsigned row, const char *text) { styled_line(row,text,1,false); }
-static void draw_tune_element(void) {
-    char text[24];
+static void draw_tune_element(const ControlSnapshot *s) {
+    char text[24], k[12];
+    menu_float_text(k, sizeof k, s->curvature_cmd);
+    /* k: pursuit curvature 1/m; s/f: the teammate tracer's state and flag; L: on the held arc. */
     if (tune_element.available)
-        snprintf(text, sizeof text, "state:%u flag:%u",
-                 (unsigned)tune_element.state, (unsigned)tune_element.flag);
+        snprintf(text, sizeof text, "k%s s%u f%u%s", k, (unsigned)tune_element.state,
+                 (unsigned)tune_element.flag, s->lost ? " L" : "");
     else
-        snprintf(text, sizeof text, "state:- flag:-");
+        snprintf(text, sizeof text, "k%s %s", k, s->lost ? "LOST" : "ok");
     styled_line(9,text,1,true);
 }
 static void note(const char *text) { snprintf(message, sizeof message, "%.26s", text); }
@@ -154,21 +156,19 @@ static void render(const ControlSnapshot *s, uint32_t now) {
                 menu_float_text(b,sizeof b,s->gyro.rate_radps);
                 snprintf(text,sizeof text,"T%.6s M%.6s",a,b);
             } else {
-                unsigned long speed=(unsigned long)(100*fminf(g_app_param.tune_speed_mps,
-                                                             g_app_param.speed_limit_mps)+.5f);
+                menu_float_text(a,sizeof a,s->speed_plan_mps);
                 if (menu.parent == MENU_MAIN) {
-                    snprintf(text,sizeof text,"run %lu.%02lum/s",speed/100,speed%100);
+                    snprintf(text,sizeof text,"run %sm/s",a);
                 } else {
                     unsigned long tenths=(s->tune_remaining_ms+99u)/100u;
-                    snprintf(text,sizeof text,"%lu.%lus %lu.%02lum/s",
-                             tenths/10,tenths%10,speed/100,speed%100);
+                    snprintf(text,sizeof text,"%lu.%lus %sm/s",tenths/10,tenths%10,a);
                 }
             }
             line(0,text);
         } else if (s->mode == RUN_TUNE_WAIT && s->reason == STOP_VISION)
             line(0,"track lost retry");
         else line(0,message);
-        draw_tune_element();
+        draw_tune_element(s);
         return;
     }
     if (menu.page == MENU_GYRO_VIEW) {
@@ -299,7 +299,7 @@ void debug_view_frame(const FrameView *f, const ControlSnapshot *s, const Vision
         }
         if (tune_preview) {
             tune_element = element_debug;
-            draw_tune_element();
+            draw_tune_element(s);
         }
         for(unsigned row=1;row<9;row++) row_valid[row] = false;
     }

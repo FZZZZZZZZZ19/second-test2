@@ -20,3 +20,7 @@ void board_motor_write_en(SideId side, uint32_t duty) {
 void board_motor_write_ph(SideId side, bool level) {
     gpio_set_level(side == SIDE_LEFT ? BOARD_LEFT_PH : BOARD_RIGHT_PH, level ? 1 : 0);
 }
+void board_motor_set_reverse(SideId side, bool reverse) {
+    bool forward_level = side == SIDE_LEFT ? BOARD_LEFT_PH_FORWARD : BOARD_RIGHT_PH_FORWARD;
+    board_motor_write_ph(side, reverse ? !forward_level : forward_level);
+}

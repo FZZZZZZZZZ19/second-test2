@@ -22,3 +22,12 @@ bool speed_pi_step(SpeedPiState *s, float target, float measured, float dt, floa
     s->last_output = *out;
     return isfinite(*out);
 }
+float speed_brake_duty(float target, float measured, float brake_duty_max) {
+    const float deadband = .15f;  /* m/s above the target before reverse torque starts */
+    const float floor = .20f;     /* never push a nearly stopped wheel backwards */
+    const float per_mps = .5f;    /* duty per m/s of excess speed */
+    if (!(brake_duty_max > 0) || !isfinite(target) || !isfinite(measured) || measured < floor)
+        return 0;
+    float excess = measured - target - deadband;
+    return excess > 0 ? app_clamp(per_mps * excess, 0, brake_duty_max) : 0;
+}

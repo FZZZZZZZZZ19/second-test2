@@ -4,10 +4,10 @@
 #include "vision_control.h"
 bool speed_pi_step(SpeedPiState *s, float target, float measured, float dt, float kp, float ki,
                    float ff, float integral_limit, float duty_limit, float *out);
-typedef enum { STEERING_NORMAL, STEERING_SHARP_TURN, STEERING_RECENTER } SteeringMode;
+/* Reverse-torque duty (0..brake_duty_max) while a wheel is much faster than its target; 0 otherwise. */
+float speed_brake_duty(float target, float measured, float brake_duty_max);
+/* speed and omega (left positive) become two wheel targets; common speed ramps with accel/decel,
+ * the turn rate only has a shock limit because pure pursuit is already smooth. */
 bool motion_plan_step(MotionPlanState *s, const AppParam *p, float speed, float omega, float dt,
-                      bool stop, SteeringMode steering, SideTargets *out);
-void path_control_reset(PathControlState *s, uint32_t session);
-bool control_path_step(PathControlState *s, const VisionOutput *v, const AppParam *p,
-                       MotionRequest *out);
+                      SideTargets *out);
 #endif

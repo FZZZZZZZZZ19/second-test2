@@ -3,32 +3,41 @@
 #include "vehicle_param.h"
 #include "vehicle_calibration.h"
 
+/* Compile-time defaults. A valid Flash record overrides them. */
 static inline void control_param_defaults(AppParam *p) {
-    p->yaw_kp = APP_YAW_KP_DEFAULT;
-    p->yaw_ki = APP_YAW_KI_DEFAULT;
+    p->wheel_left_m = CAL_WHEEL_LEFT_M;
+    p->wheel_right_m = CAL_WHEEL_RIGHT_M;
+    p->track_m = CAL_TRACK_M;
+    p->counts_left = CAL_COUNTS_LEFT;
+    p->counts_right = CAL_COUNTS_RIGHT;
     p->encoder_sign[0] = CAL_ENCODER_SIGN_LEFT;
     p->encoder_sign[1] = CAL_ENCODER_SIGN_RIGHT;
+    p->ground_h0 = CAL_GROUND_H0;
+    p->ground_h1 = CAL_GROUND_H1;
+    p->ground_h2 = CAL_GROUND_H2;
+    p->ground_h3 = CAL_GROUND_H3;
+    p->ground_h4 = CAL_GROUND_H4;
+    p->ground_h5 = CAL_GROUND_H5;
+    p->ground_h6 = CAL_GROUND_H6;
+    p->ground_h7 = CAL_GROUND_H7;
+    /* Wheel speed loop. */
     p->encoder_tau_s = .025f;
-    p->kp_left = .2f;
-    p->kp_right = .2f;
-    p->ki_left = .4f;
-    p->ki_right = .4f;
+    p->speed_kp = .2f;
+    p->speed_ki = .4f;
     p->integral_limit = .2f;
     p->duty_limit = .25f;
-    p->speed_limit_mps = APP_MAX_SPEED_MPS;
-    p->tune_speed_mps = APP_TUNE_SPEED_DEFAULT_MPS;
+    /* Speed plan: cruise cap, floor, lateral grip budget, accel/decel. brake_duty 0 = no reverse braking. */
+    p->speed_max_mps = 1.0f;
+    p->speed_min_mps = .4f;
+    p->lat_accel_mps2 = 3.0f;
+    p->accel_mps2 = 3.0f;
+    p->decel_mps2 = 3.0f;
+    /* Pure pursuit: aim = base + gain * speed along the path, capped by aim_max. */
+    p->aim_base_m = .30f;
+    p->aim_gain_s = .15f;
+    p->aim_max_m = .80f;
     p->tune_duration_s = APP_TUNE_DEFAULT_S;
-    p->accel_mps2 = .3f;
-    p->decel_mps2 = .6f;
-    p->inner_ratio = .15f;
-    p->lateral_kp = 0.0f; /* rad/(s*m), tune on vehicle */
-    p->lateral_kd = 0.0f; /* rad/m, tune on vehicle */
-    p->lateral_tau_s = .05f;
-    p->heading_gain_per_s = APP_HEADING_GAIN_DEFAULT;
-    p->speed_normal = .2f;
-    p->speed_corner = .12f;
-    p->speed_element = .1f;
-    p->soft_timeout_ms = 150;
-    p->hard_timeout_ms = 600;
+    p->yaw_kp = APP_YAW_KP_DEFAULT;
+    p->yaw_ki = APP_YAW_KI_DEFAULT;
 }
 #endif

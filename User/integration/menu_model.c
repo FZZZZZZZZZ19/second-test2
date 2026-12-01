@@ -6,56 +6,70 @@
 #include <stdlib.h>
 #include <string.h>
 typedef struct { const char *name; size_t offset; float min, max, ui_scale; } Field;
-enum { HEADING_GAIN_FIELD = 38, TURN_PREVIEW_FIELD, YAW_KP_FIELD, YAW_KI_FIELD, CORNER_REARM_FIELD, VISION_CAMERA_CAL = 3,
-       VISION_HEADING_GAIN = 4, VISION_TURN_PREVIEW = 5, VISION_BACK = 6 };
+/* Field order is the page order: each page edits a consecutive run of fields. */
+enum {
+    F_AIM_BASE, F_AIM_GAIN, F_AIM_MAX, F_SPEED_MAX, F_SPEED_MIN, F_LAT_ACCEL, F_ACCEL, F_DECEL, F_BRAKE,
+    F_SPEED_KP, F_SPEED_KI, F_FF_LEFT, F_FF_RIGHT, F_DUTY_LIMIT, F_DEBUG_SPEED, F_TUNE_TIME, F_YAW_KP, F_YAW_KI,
+    F_TRACK, F_EFF_TRACK, F_DIA_LEFT, F_DIA_RIGHT, F_COUNTS_LEFT, F_COUNTS_RIGHT,
+    F_GROUND0, F_GROUND7 = F_GROUND0 + 7, F_COUNT
+};
+#define F(name, member, lo, hi) {name, offsetof(AppParam, member), lo, hi, 1}
+#define H(name, member, lo, hi) {name, offsetof(AppParam, member), lo, hi, 1000}
+static const Field fields[F_COUNT] = {
+    [F_AIM_BASE] = F("aim base m", aim_base_m, .1f, 1.5f),
+    [F_AIM_GAIN] = F("aim gain s", aim_gain_s, 0, 1),
+    [F_AIM_MAX] = F("aim max m", aim_max_m, .1f, 2),
+    [F_SPEED_MAX] = F("max speed m/s", speed_max_mps, .05f, APP_MAX_SPEED_MPS),
+    [F_SPEED_MIN] = F("min speed m/s", speed_min_mps, .05f, APP_MAX_SPEED_MPS),
+    [F_LAT_ACCEL] = F("lat accel m/s2", lat_accel_mps2, .2f, 20),
+    [F_ACCEL] = F("accel m/s2", accel_mps2, .01f, 20),
+    [F_DECEL] = F("decel m/s2", decel_mps2, .01f, 20),
+    [F_BRAKE] = F("brake duty", brake_duty, 0, .8f),
+    [F_SPEED_KP] = F("speed Kp", speed_kp, 0, 10000),
+    [F_SPEED_KI] = F("speed Ki", speed_ki, 0, 10000),
+    [F_FF_LEFT] = F("left FF", ff_left, 0, 10000),
+    [F_FF_RIGHT] = F("right FF", ff_right, 0, 10000),
+    [F_DUTY_LIMIT] = F("duty limit 0..0.8", duty_limit, .001f, .8f),
+    [F_DEBUG_SPEED] = F("VOFA target m/s", debug_speed_mps, 0, APP_MAX_SPEED_MPS),
+    [F_TUNE_TIME] = F("tune time s", tune_duration_s, APP_TUNE_MIN_S, APP_TUNE_MAX_S),
+    [F_YAW_KP] = F("yaw Kp", yaw_kp, 0, APP_YAW_GAIN_MAX),
+    [F_YAW_KI] = F("yaw Ki", yaw_ki, 0, APP_YAW_GAIN_MAX),
+    [F_TRACK] = H("wheel track mm", track_m, 30, 600),
+    [F_EFF_TRACK] = H("eff track mm", effective_track_m, 0, 1500),
+    [F_DIA_LEFT] = H("L wheel dia mm", wheel_left_m, 10, 300),
+    [F_DIA_RIGHT] = H("R wheel dia mm", wheel_right_m, 10, 300),
+    [F_COUNTS_LEFT] = F("L counts/rev", counts_left, 1, 1000000),
+    [F_COUNTS_RIGHT] = F("R counts/rev", counts_right, 1, 1000000),
+    [F_GROUND0 + 0] = F("ground_h0", ground_h0, -1000000, 1000000),
+    [F_GROUND0 + 1] = F("ground_h1", ground_h1, -1000000, 1000000),
+    [F_GROUND0 + 2] = F("ground_h2", ground_h2, -1000000, 1000000),
+    [F_GROUND0 + 3] = F("ground_h3", ground_h3, -1000000, 1000000),
+    [F_GROUND0 + 4] = F("ground_h4", ground_h4, -1000000, 1000000),
+    [F_GROUND0 + 5] = F("ground_h5", ground_h5, -1000000, 1000000),
+    [F_GROUND0 + 6] = F("ground_h6", ground_h6, -1000000, 1000000),
+    [F_GROUND0 + 7] = F("ground_h7", ground_h7, -1000000, 1000000),
+};
+#undef H
 static const char *const control_items[] = {"run 30","image","vofa","VOFA target m/s",
     "stop","run 5","track tune","speed LPF","gyro loop","gyro view","gyro sign","back"};
-#define F(name, member, lo, hi) {name, offsetof(AppParam, member), lo, hi, 1}
-static const Field fields[] = {
-    F("omega Kp", lateral_kp, 0, 10000), F("omega Kd", lateral_kd, 0, 10000),
-    F("D filter s", lateral_tau_s, 0, 10),
-    F("speed Kp (L+R)", kp_left, 0, 10000), F("speed Ki (L+R)", ki_left, 0, 10000),
-    F("left Kp", kp_left, 0, 10000), F("left Ki", ki_left, 0, 10000),
-    F("right Kp", kp_right, 0, 10000), F("right Ki", ki_right, 0, 10000),
-    F("VOFA target m/s", debug_speed_mps, 0, APP_MAX_SPEED_MPS),
-    F("duty limit 0..0.8", duty_limit, .001f, .8f),
-    F("speed limit m/s", speed_limit_mps, .001f, APP_MAX_SPEED_MPS),
-    F("normal speed m/s", speed_normal, 0, APP_MAX_SPEED_MPS),
-    F("left FF", ff_left, 0, 10000), F("right FF", ff_right, 0, 10000),
-#define H(name, member, lo, hi) {name, offsetof(AppParam, member), lo, hi, 1000}
-    H("body length mm", body_length_m, 0, 3000), H("body width mm", body_width_m, 0, 2000),
-    H("wheelbase mm", axle_m, 10, 600), H("wheel track mm", track_m, 30, 600),
-    H("eff track mm", effective_track_m, 0, 1500),
-    H("L wheel dia mm", wheel_left_m, 10, 300), H("R wheel dia mm", wheel_right_m, 10, 300),
-    F("L counts/rev", counts_left, 1, 1000000), F("R counts/rev", counts_right, 1, 1000000),
-    H("cam offset mm", camera_forward_m, 0, 3000),
-    F("ground_h0",ground_h0,-1000000,1000000), F("ground_h1",ground_h1,-1000000,1000000),
-    F("ground_h2",ground_h2,-1000000,1000000), F("ground_h3",ground_h3,-1000000,1000000),
-    F("ground_h4",ground_h4,-1000000,1000000), F("ground_h5",ground_h5,-1000000,1000000),
-    F("ground_h6",ground_h6,-1000000,1000000), F("ground_h7",ground_h7,-1000000,1000000),
-    F("corner m/s", speed_corner, 0, APP_MAX_SPEED_MPS),
-    F("element m/s", speed_element, 0, APP_MAX_SPEED_MPS),
-    F("tune speed m/s", tune_speed_mps, .001f, APP_MAX_SPEED_MPS),
-    F("accel m/s2", accel_mps2, .01f, 5.0f),
-    F("tune time s", tune_duration_s, APP_TUNE_MIN_S, APP_TUNE_MAX_S),
-    [HEADING_GAIN_FIELD] = F("heading gain", heading_gain_per_s, 0, APP_HEADING_GAIN_MAX),
-    [TURN_PREVIEW_FIELD] = F("turn preview px", turn_preview_px, APP_TURN_PREVIEW_MIN_PX, APP_TURN_PREVIEW_MAX_PX),
-    [YAW_KP_FIELD] = F("yaw Kp", yaw_kp, 0, APP_YAW_GAIN_MAX),
-    [YAW_KI_FIELD] = F("yaw Ki", yaw_ki, 0, APP_YAW_GAIN_MAX),
-    [CORNER_REARM_FIELD] = F("corner rearm m", corner_rearm_m, APP_CORNER_REARM_MIN_CM / 100.0f, APP_CORNER_REARM_MAX_CM / 100.0f)
-#undef H
-};
-static const unsigned control_fields[] = {3,4,5,6,7,8,9,10,11,12,33,34,35,37,36,13,14,YAW_KP_FIELD,YAW_KI_FIELD,CORNER_REARM_FIELD};
 static const char *const digits[] = {"1","2","3","DEL","4","5","6","CLR","7","8","9","-",".","0","SAVE","BACK"};
+/* First field and field count of the pages that edit a run of fields; the last item is "back". */
+static bool field_page(MenuPage page, unsigned *first, unsigned *count) {
+    switch (page) {
+    case MENU_DRIVE: *first = F_AIM_BASE; *count = F_SPEED_KP - F_AIM_BASE; return true;
+    case MENU_PARAMS: *first = F_SPEED_KP; *count = F_TRACK - F_SPEED_KP; return true;
+    case MENU_HARDWARE: *first = F_TRACK; *count = F_GROUND0 - F_TRACK; return true;
+    case MENU_CAMERA_CAL: *first = F_GROUND0; *count = F_COUNT - F_GROUND0; return true;
+    default: return false;
+    }
+}
 void menu_init(MenuModel *m) { memset(m, 0, sizeof(*m)); m->candidate = m->stable = 7; }
 unsigned menu_count(const MenuModel *m) {
+    unsigned first, count;
+    if (field_page(m->page, &first, &count)) return count + 1;
     switch (m->page) {
     case MENU_MAIN: return 3;
-    case MENU_PARA: return 5;
-    case MENU_HARDWARE: return 11;
-    case MENU_VISION: return VISION_BACK + 1;
-    case MENU_CAMERA_CAL: return 9;
-    case MENU_PARAMS: return sizeof control_fields / sizeof control_fields[0] + 1;
+    case MENU_PARA: return 6;
     case MENU_CONTROL: return sizeof control_items / sizeof control_items[0];
     case MENU_KEYPAD: return 16;
     case MENU_LIVE: return 2;
@@ -63,27 +77,21 @@ unsigned menu_count(const MenuModel *m) {
     }
 }
 const char *menu_title(const MenuModel *m) {
-    static const char *const titles[] = {"V" APP_VERSION " MAIN","para","vision","control parameters",
+    static const char *const titles[] = {"V" APP_VERSION " MAIN","para","drive","control parameters",
         "control","number input","image","motor test","hardware","camera calib","track tune","gyro view"};
     return m->page == MENU_KEYPAD ? fields[m->field].name : titles[m->page];
 }
 const char *menu_label(const MenuModel *m, unsigned i) {
     static const char *const main_items[] = {"start","para","control"};
-    static const char *const para_items[] = {"vision","control","hardware","save to flash","back"};
+    static const char *const para_items[] = {"drive","control","hardware","camera calib","save to flash","back"};
     if (i >= menu_count(m)) return "";
+    unsigned first, count;
+    if (field_page(m->page, &first, &count)) return i == count ? "back" : fields[first + i].name;
     switch (m->page) {
     case MENU_MAIN: return main_items[i];
     case MENU_PARA: return para_items[i];
     case MENU_CONTROL: return control_items[i];
     case MENU_KEYPAD: return digits[i];
-    case MENU_VISION:
-        if (i == VISION_BACK) return "back";
-        if (i == VISION_CAMERA_CAL) return "camera calib";
-        if (i == VISION_HEADING_GAIN) return fields[HEADING_GAIN_FIELD].name;
-        return fields[i == VISION_TURN_PREVIEW ? TURN_PREVIEW_FIELD : i].name;
-    case MENU_CAMERA_CAL: return i==8?"back":fields[25+i].name;
-    case MENU_PARAMS: return i == menu_count(m)-1 ? "back" : fields[control_fields[i]].name;
-    case MENU_HARDWARE: return i==10?"back":fields[15+i].name;
     case MENU_LIVE: return i ? "back" : "stop";
     default: return "back";
     }
@@ -110,8 +118,8 @@ MenuAction menu_back(MenuModel *m) {
     switch(m->page) {
     case MENU_MAIN: return MENU_NONE;
     case MENU_KEYPAD: return_to(m,m->parent); return MENU_NONE;
-    case MENU_VISION: case MENU_PARAMS: case MENU_HARDWARE: return_to(m,MENU_PARA); return MENU_NONE;
-    case MENU_CAMERA_CAL: return_to(m,MENU_VISION); return MENU_NONE;
+    case MENU_DRIVE: case MENU_PARAMS: case MENU_HARDWARE: case MENU_CAMERA_CAL:
+        return_to(m,MENU_PARA); return MENU_NONE;
     case MENU_PARA: return_to(m,MENU_MAIN); return MENU_NONE;
     case MENU_CONTROL: return_to(m,MENU_MAIN); return MENU_STOP;
     case MENU_TUNE_IMAGE: return_to(m,m->parent); return MENU_STOP;
@@ -122,31 +130,23 @@ MenuAction menu_back(MenuModel *m) {
     return MENU_NONE;
 }
 MenuAction menu_confirm(MenuModel *m) {
-    unsigned i = m->selected;
+    unsigned i = m->selected, first, count;
+    if (field_page(m->page, &first, &count)) {
+        if (i == count) return menu_back(m);
+        edit(m, first + i);
+        return MENU_NONE;
+    }
     switch (m->page) {
     case MENU_MAIN:
         if (i == 0) return enter_track_tune(m);
         enter(m, i == 1 ? MENU_PARA : MENU_CONTROL); break;
-    case MENU_PARA:
-        if (i < 2) enter(m, i ? MENU_PARAMS : MENU_VISION);
-        else if (i == 2) enter(m,MENU_HARDWARE);
-        else if (i == 3) return MENU_SAVE;
+    case MENU_PARA: {
+        static const MenuPage targets[] = {MENU_DRIVE, MENU_PARAMS, MENU_HARDWARE, MENU_CAMERA_CAL};
+        if (i < 4) enter(m, targets[i]);
+        else if (i == 4) return MENU_SAVE;
         else return menu_back(m);
         break;
-    case MENU_VISION:
-        if (i == VISION_CAMERA_CAL) { enter(m,MENU_CAMERA_CAL); break; }
-        if (i == VISION_BACK) return menu_back(m);
-        if (i == VISION_HEADING_GAIN) edit(m, HEADING_GAIN_FIELD);
-        else edit(m, i == VISION_TURN_PREVIEW ? TURN_PREVIEW_FIELD : i);
-        break;
-    case MENU_CAMERA_CAL:
-        if(i==8) return menu_back(m);
-        edit(m,25+i); break;
-    case MENU_PARAMS:
-    case MENU_HARDWARE:
-        if (i == menu_count(m) - 1) return menu_back(m);
-        else edit(m, m->page == MENU_PARAMS ? control_fields[i] : i+15);
-        break;
+    }
     case MENU_CONTROL:
         if (i == 0 || i == 2) { enter(m, MENU_LIVE); return i ? MENU_VOFA : MENU_RUN30; }
         if (i == 5) { enter(m, MENU_LIVE); return MENU_RUN5; }
@@ -156,7 +156,7 @@ MenuAction menu_confirm(MenuModel *m) {
         if (i == 8) return MENU_GYRO_TOGGLE;
         if (i == 9) { enter(m, MENU_GYRO_VIEW); break; }
         if (i == 10) return MENU_GYRO_SIGN;
-        if (i == 3) edit(m, 9);
+        if (i == 3) edit(m, F_DEBUG_SPEED);
         else { if (i == menu_count(m)-1) return menu_back(m); return MENU_STOP; }
         break;
     case MENU_GYRO_VIEW: return MENU_GYRO_ZERO;
@@ -180,7 +180,7 @@ MenuAction menu_confirm(MenuModel *m) {
         break;
     }
     case MENU_IMAGE: case MENU_TUNE_IMAGE: case MENU_LIVE: return menu_back(m);
-    case MENU_PAGE_COUNT: return MENU_NONE;
+    default: break;
     }
     return MENU_NONE;
 }
@@ -213,16 +213,10 @@ bool menu_apply_value(const MenuModel *m, AppParam *p) {
     float value = strtof(m->input, &end);
     const Field *f = &fields[m->field];
     if (*end || !isfinite(value) || value < f->min || value > f->max) return false;
-    if ((m->field == YAW_KP_FIELD || m->field == YAW_KI_FIELD) && !param_yaw_gain_valid(value))
-        return false;
     value/=f->ui_scale; /* hardware UI uses millimetres; AppParam remains SI */
-    if (f->offset==offsetof(AppParam,effective_track_m) && value>0 && value<.03f) return false;
-    if ((f->offset==offsetof(AppParam,counts_left) || f->offset==offsetof(AppParam,counts_right) ||
-         m->field==TURN_PREVIEW_FIELD) && floorf(value)!=value) return false;
-    if (m->field==CORNER_REARM_FIELD && fabsf(value*100-roundf(value*100))>1e-3f) return false; /* whole centimetres */
+    if (m->field == F_EFF_TRACK && value>0 && value<.03f) return false;
+    if ((m->field == F_COUNTS_LEFT || m->field == F_COUNTS_RIGHT) && floorf(value)!=value) return false;
     memcpy((char *)p + f->offset, &value, sizeof value);
-    if (m->field == 3) p->kp_right = value;
-    if (m->field == 4) p->ki_right = value;
     return true;
 }
 void menu_float_text(char *out, unsigned size, float value) {
@@ -233,7 +227,7 @@ void menu_float_text(char *out, unsigned size, float value) {
 }
 void menu_value_text(const MenuModel *m,const AppParam *p,char *out,unsigned size) {
     float value=menu_param_value(m,p);
-    if(m->field<25 || m->field>=33) { menu_float_text(out,size,value); return; }
+    if(m->field<F_GROUND0 || m->field>F_GROUND7) { menu_float_text(out,size,value); return; }
     if(!isfinite(value)) { snprintf(out,size,"invalid"); return; }
     if(value==0) { snprintf(out,size,"0"); return; }
     float v=fabsf(value); int exponent=0;

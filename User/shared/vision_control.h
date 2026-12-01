@@ -3,7 +3,11 @@
 #include "app_types.h"
 #include <stdbool.h>
 #include <stdint.h>
+/* The camera origin sits this far in front of the vehicle reference point (measured wheelbase). */
 #define VISION_FORWARD_OFFSET_M 0.0355f
+/* The path handed to control is a ground polyline sampled at a fixed arc length. */
+#define VISION_PATH_MAX 40u
+#define VISION_PATH_STEP_M 0.025f
 
 typedef struct {
     uint8_t state, flag;
@@ -12,19 +16,13 @@ typedef struct {
 
 typedef struct {
     uint32_t frame_id, capture_ms, session_id;
-    float direction_rad, distance_px, speed_cap_mps;
-    TrackState state;
-    uint8_t confidence;
-    bool valid, stop_requested, reset_derivative;
-    /* Vehicle ground coordinates: right positive, forward positive; curvature right positive. */
-    float lateral_m, forward_m, curvature; /* forward_m is signed after origin shift. */
-    float heading_rad; /* Ground direction from near to middle sample, right positive. */
+    /* valid: a path traced in this frame. reused_path: the line was lost and vision kept its last
+     * one (path_count is 0 then). Neither: nothing usable. */
+    bool valid, reused_path;
+    /* Vehicle ground coordinates in metres, x right and z forward. Sample 0 is the vehicle
+     * reference point (0, 0); samples are VISION_PATH_STEP_M apart along the path. */
+    uint8_t path_count;
+    float path_x[VISION_PATH_MAX], path_z[VISION_PATH_MAX];
     VisionElementDebug element_debug;
-    bool near_transverse; /* Close segment is sideways and uses heading-only steering geometry. */
-    bool heading_only; /* Incomplete or degenerate geometry uses direction without curvature. */
-    int8_t corner_direction; /* Close right-angle corner: left +1, right -1. */
-    bool has_p0;
-    bool reused_path;
-    float p0_x_px; /* Near sample in native camera coordinates. */
 } VisionOutput;
 #endif

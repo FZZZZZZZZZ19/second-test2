@@ -1,84 +1,76 @@
 #include "control_api.h"
-#include "control_tuning.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
+
 int main(void) {
-    AppParam p = {0};
-    control_param_defaults(&p);
-    PathControlState state;
-    MotionRequest motion;
-    path_control_reset(&state, 7);
-    VisionOutput v = {0};
-    v.frame_id = 1;
-    v.capture_ms = 100;
-    v.session_id = 7;
-    p.lateral_kp=2; p.lateral_kd=.1f; p.lateral_tau_s=0;
-    v.lateral_m=.03f; v.forward_m=.2f; v.curvature=2;
-    v.speed_cap_mps = .2f;
-    v.confidence = 100;
-    v.valid = true;
-    assert(control_path_step(&state, &v, &p, &motion) && motion.omega_raw < 0);
-    assert(fabsf(motion.omega_raw-(-.46f))<1e-5f);
-    assert(!control_path_step(&state, &v, &p, &motion)); /* repeated frame */
-    v.frame_id++;
-    v.session_id = 8;
-    assert(!control_path_step(&state, &v, &p, &motion));
-    v.session_id = 7;
-    v.lateral_m = NAN;
-    assert(!control_path_step(&state, &v, &p, &motion));
-    v.valid = false;
-    v.stop_requested = true;
-    assert(!control_path_step(&state, &v, &p, &motion) && motion.stop_requested);
-    v.valid=true; v.stop_requested=false; v.lateral_m=-.03f; v.curvature=-2;
-    v.frame_id++; v.capture_ms+=20; v.reset_derivative=true;
-    assert(control_path_step(&state,&v,&p,&motion));
-    assert(fabsf(motion.omega_raw-.46f)<1e-5f);
-    v.frame_id++; v.capture_ms+=20; v.reset_derivative=false;
-    v.lateral_m=-.01f; v.curvature=0;
-    assert(control_path_step(&state,&v,&p,&motion));
-    assert(fabsf(motion.omega_raw-(-.08f))<1e-5f);
-    v.frame_id++; v.capture_ms+=300;
-    assert(control_path_step(&state,&v,&p,&motion));
-    assert(fabsf(motion.omega_raw-.02f)<1e-5f);
-    v.frame_id++; v.forward_m=-VISION_FORWARD_OFFSET_M;
-    assert(!control_path_step(&state,&v,&p,&motion));
-    v.forward_m=.2f; v.curvature=INFINITY;
-    assert(!control_path_step(&state,&v,&p,&motion));
-    v.curvature=2; v.lateral_m=0; v.speed_cap_mps=0;
-    assert(control_path_step(&state,&v,&p,&motion) && motion.omega_raw==0);
-    v.frame_id++; v.heading_rad=NAN;
-    assert(!control_path_step(&state,&v,&p,&motion) && !motion.valid);
-    v.heading_rad=.5f; p.heading_gain_per_s=3.25f;
-    assert(control_path_step(&state,&v,&p,&motion) && motion.omega_raw==-1.625f && !motion.sharp_turn);
-    v.frame_id++; v.heading_rad=-.8f;
-    assert(control_path_step(&state,&v,&p,&motion) && fabsf(motion.omega_raw-3.9f)<1e-5f && motion.sharp_turn);
-    v.frame_id++; v.heading_rad=.5f; v.near_transverse=true;
-    assert(control_path_step(&state,&v,&p,&motion) && motion.omega_raw==-2.4375f && motion.sharp_turn);
-    v.frame_id++; p.heading_gain_per_s=0;
-    assert(control_path_step(&state,&v,&p,&motion) && motion.omega_raw==0);
-    v.heading_rad=0; v.near_transverse=false; v.curvature=0;
-    v.has_p0=true; p.center_x_px=93.5f;
-    v.frame_id++; v.p0_x_px=108.5f;
-    assert(control_path_step(&state,&v,&p,&motion) && fabsf(motion.omega_raw+.45f)<1e-5f && motion.recentering);
-    v.frame_id++; v.p0_x_px=78.5f;
-    assert(control_path_step(&state,&v,&p,&motion) && fabsf(motion.omega_raw-.45f)<1e-5f && motion.recentering);
-    v.frame_id++; v.p0_x_px=95.5f;
-    assert(control_path_step(&state,&v,&p,&motion) && motion.omega_raw==0 && !motion.recentering);
-    v.frame_id++; v.p0_x_px=145;
-    assert(control_path_step(&state,&v,&p,&motion) && motion.omega_raw==-.6f && motion.recentering);
-    v.frame_id++; v.corner_direction=1;
-    assert(control_path_step(&state,&v,&p,&motion) && motion.omega_raw==0 && !motion.recentering);
-    /* Any sharp bend (not only right angles) gets a corner cue whose target is the heading demand. */
-    v.frame_id++; v.corner_direction=0; v.heading_rad=-.9f; v.near_transverse=false; v.curvature=0;
-    v.has_p0=false;
-    assert(control_path_step(&state,&v,&p,&motion) && motion.corner_direction==1 &&
-           fabsf(motion.corner_angle_rad-.9f)<1e-5f && motion.sharp_turn);
-    v.frame_id++; v.heading_rad=.9f;
-    assert(control_path_step(&state,&v,&p,&motion) && motion.corner_direction==-1 &&
-           fabsf(motion.corner_angle_rad-.9f)<1e-5f);
-    v.frame_id++; v.heading_rad=-.3f;
-    assert(control_path_step(&state,&v,&p,&motion) && motion.corner_direction==0 && motion.corner_angle_rad==0);
-    puts("PASS: standalone control, synthetic VisionOutput, no vision or board objects linked");
+    AppParam p;
+    param_defaults(&p);
+    const float dt = .005f;
+
+    /* Speed PI: a stopped wheel with a target gets feedforward + Kp*e; the integral is bounded. */
+    SpeedPiState pi = {0};
+    float duty;
+    assert(speed_pi_step(&pi, .5f, 0, dt, .2f, .4f, .1f, .2f, .25f, &duty));
+    assert(duty > 0 && duty <= .25f);
+    for (int i = 0; i < 2000; i++)
+        assert(speed_pi_step(&pi, 5, 0, dt, .2f, .4f, .1f, .2f, .25f, &duty));
+    assert(duty == .25f && pi.integral <= .2f + 1e-6f); /* saturated and wound-up no further */
+    assert(!speed_pi_step(&pi, NAN, 0, dt, .2f, .4f, .1f, .2f, .25f, &duty) && duty == 0 && pi.integral == 0);
+    assert(!speed_pi_step(&pi, -1, 0, dt, .2f, .4f, .1f, .2f, .25f, &duty)); /* no negative targets */
+    assert(!speed_pi_step(&pi, 1, 0, 0, .2f, .4f, .1f, .2f, .25f, &duty));   /* bad dt */
+
+    /* Reverse braking: only for a wheel clearly faster than its target and clearly moving. */
+    assert(speed_brake_duty(.5f, .55f, .3f) == 0);     /* inside the dead band */
+    assert(speed_brake_duty(.5f, 1.15f, 0) == 0);      /* feature off */
+    assert(speed_brake_duty(.1f, .15f, .3f) == 0);     /* too slow to reverse */
+    assert(fabsf(speed_brake_duty(.5f, 1.15f, .3f) - .25f) < 1e-5f); /* 0.5 * (1.15-.5-.15) */
+    assert(speed_brake_duty(.0f, 2.0f, .3f) == .3f);   /* capped */
+    assert(speed_brake_duty(.5f, NAN, .3f) == 0);
+
+    /* Motion plan: straight, then a left-positive omega splits the wheels around the speed. */
+    MotionPlanState s = {0};
+    SideTargets t;
+    float b = param_track(&p);
+    for (int i = 0; i < 2000; i++)
+        assert(motion_plan_step(&s, &p, 1.0f, 0, dt, &t));
+    assert(fabsf(t.left_mps - 1) < 1e-4f && fabsf(t.right_mps - 1) < 1e-4f && !t.limited);
+    for (int i = 0; i < 400; i++)
+        assert(motion_plan_step(&s, &p, 1.0f, 2.0f, dt, &t));
+    assert(fabsf(t.right_mps - t.left_mps - 2.0f * b) < 1e-4f);
+    assert(fabsf(.5f * (t.left_mps + t.right_mps) - 1) < 1e-4f);
+    assert(fabsf(t.model_omega_radps - 2.0f) < 1e-3f);
+
+    /* A turn rate beyond the inner-wheel limit keeps the slow wheel moving (never pivots). */
+    for (int i = 0; i < 400; i++)
+        assert(motion_plan_step(&s, &p, 1.0f, 50.0f, dt, &t));
+    assert(t.limited);
+    assert(t.left_mps >= APP_INNER_RATIO * 1.0f - 1e-4f);
+    assert(fabsf(t.right_mps - (2 - t.left_mps)) < 1e-3f);
+
+    /* The turn rate cannot jump faster than the shock limit. */
+    MotionPlanState f = {0};
+    for (int i = 0; i < 400; i++)
+        (void)motion_plan_step(&f, &p, 1.0f, 0, dt, &t);
+    assert(motion_plan_step(&f, &p, 1.0f, 8.0f, dt, &t));
+    assert(fabsf(f.omega) <= APP_YAW_SLEW_RADPS2 * dt + 1e-6f);
+
+    /* Speed ramps with accel / decel: 3 m/s2 for 0.1 s is 0.3 m/s. */
+    MotionPlanState r = {0};
+    for (int i = 0; i < 20; i++)
+        (void)motion_plan_step(&r, &p, 1.0f, 0, dt, &t);
+    assert(fabsf(.5f * (r.left + r.right) - .3f) < 1e-3f);
+    for (int i = 0; i < 400; i++)
+        (void)motion_plan_step(&r, &p, 1.0f, 0, dt, &t);
+    for (int i = 0; i < 20; i++)
+        (void)motion_plan_step(&r, &p, 0, 0, dt, &t);
+    assert(fabsf(.5f * (r.left + r.right) - .7f) < 1e-3f);
+
+    /* Bad input is refused and the outputs are zeroed. */
+    assert(!motion_plan_step(&r, &p, NAN, 0, dt, &t) && t.left_mps == 0);
+    assert(!motion_plan_step(&r, &p, 1, 0, 0, &t));
+    p.track_m = 0; p.effective_track_m = 0;
+    assert(!motion_plan_step(&r, &p, 1, 0, dt, &t));
+    puts("PASS: speed PI limits, reverse braking window, motion plan split/limit/slew/ramp");
     return 0;
 }

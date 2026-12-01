@@ -1,0 +1,98 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "pursuit.h"
+#include "core_math.h"
+#include <math.h>
+#define SMOOTH_HALF 2u        /* 5-point moving average removes one-pixel jitter of the centreline */
+#define CURVATURE_SPAN 3u     /* curvature from points +-3 samples (7.5 cm) apart */
+/* Main loop only; kept out of the 2 KiB stack. */
+static float sx[VISION_PATH_MAX], sz[VISION_PATH_MAX], ss[VISION_PATH_MAX];
+
+float pursuit_curvature(float aim_x, float aim_z) {
+    float d2 = aim_x * aim_x + aim_z * aim_z;
+    return d2 > 1e-6f ? 2 * aim_x / d2 : 0;
+}
+
+float pursuit_curvature_limit(const AppParam *p) {
+    float b = param_track(p);
+    return b > 0 ? 2 * (1 - APP_INNER_RATIO) / b : 10.0f;
+}
+
+/* Unsigned curvature of the circle through three samples. */
+static float circle_curvature(unsigned a, unsigned b, unsigned c) {
+    float abx = sx[b] - sx[a], abz = sz[b] - sz[a];
+    float bcx = sx[c] - sx[b], bcz = sz[c] - sz[b];
+    float cax = sx[a] - sx[c], caz = sz[a] - sz[c];
+    float denom = hypotf(abx, abz) * hypotf(bcx, bcz) * hypotf(cax, caz);
+    if (denom < 1e-9f)
+        return 0;
+    return 2 * fabsf(abx * bcz - abz * bcx) / denom;
+}
+
+/* Speed that still lets the car brake to v_next over distance s: v^2 = v_next^2 + 2*a*s. */
+static float braking_limit(float v_next, float decel, float s) {
+    return sqrtf(v_next * v_next + 2 * decel * s);
+}
+
+/* Corner speed from the lateral grip budget; at or above v_max when the bend is gentle. */
+static float corner_speed(float curvature, float lat_accel, float v_max) {
+    if (curvature * v_max * v_max <= lat_accel)
+        return v_max;
+    return sqrtf(lat_accel / curvature);
+}
+
+bool pursuit_step(const VisionOutput *v, const AppParam *p, float speed_now, PursuitOutput *out) {
+    if (!v || !p || !out || !v->valid || v->path_count < 3 || v->path_count > VISION_PATH_MAX ||
+        !isfinite(speed_now))
+        return false;
+    const unsigned n = v->path_count;
+    for (unsigned i = 0; i < n; i++)
+        if (!isfinite(v->path_x[i]) || !isfinite(v->path_z[i]))
+            return false;
+    /* Smooth the interior; the first sample is the vehicle itself and the last is the path end. */
+    sx[0] = v->path_x[0]; sz[0] = v->path_z[0];
+    sx[n - 1] = v->path_x[n - 1]; sz[n - 1] = v->path_z[n - 1];
+    for (unsigned i = 1; i + 1 < n; i++) {
+        unsigned lo = i > SMOOTH_HALF ? i - SMOOTH_HALF : 0;
+        unsigned hi = i + SMOOTH_HALF < n - 1 ? i + SMOOTH_HALF : n - 1;
+        float ax = 0, az = 0;
+        for (unsigned j = lo; j <= hi; j++) { ax += v->path_x[j]; az += v->path_z[j]; }
+        sx[i] = ax / (float)(hi - lo + 1);
+        sz[i] = az / (float)(hi - lo + 1);
+    }
+    ss[0] = 0;
+    for (unsigned i = 1; i < n; i++)
+        ss[i] = ss[i - 1] + hypotf(sx[i] - sx[i - 1], sz[i] - sz[i - 1]);
+    const float total = ss[n - 1];
+    if (total < 1e-3f)
+        return false;
+
+    /* Steering: aim at a fixed distance along the path (longer when faster), not at the nearest point. */
+    float aim = p->aim_base_m + p->aim_gain_s * fmaxf(speed_now, 0);
+    aim = app_clamp(aim, p->aim_base_m, p->aim_max_m);
+    if (aim > total)
+        aim = total;
+    unsigned j = 1;
+    while (j + 1 < n && ss[j] < aim)
+        j++;
+    float seg = ss[j] - ss[j - 1];
+    float t = seg > 1e-6f ? app_clamp((aim - ss[j - 1]) / seg, 0, 1) : 1;
+    out->aim_x = sx[j - 1] + (sx[j] - sx[j - 1]) * t;
+    out->aim_z = sz[j - 1] + (sz[j] - sz[j - 1]) * t;
+    float kmax = pursuit_curvature_limit(p);
+    out->curvature = app_clamp(pursuit_curvature(out->aim_x, out->aim_z), -kmax, kmax);
+
+    /* Speed plan over the visible path: corner speed at every sample, limited by the distance
+     * available to brake into it. The path end counts as a corner at the floor speed, so the car
+     * never drives faster than it could stop within what it sees. */
+    const float v_max = p->speed_max_mps, v_min = p->speed_min_mps;
+    float plan = v_max;
+    plan = fminf(plan, corner_speed(fabsf(out->curvature), p->lat_accel_mps2, v_max));
+    for (unsigned i = CURVATURE_SPAN; i + CURVATURE_SPAN < n; i++) {
+        float vc = corner_speed(circle_curvature(i - CURVATURE_SPAN, i, i + CURVATURE_SPAN),
+                                p->lat_accel_mps2, v_max);
+        plan = fminf(plan, braking_limit(vc, p->decel_mps2, ss[i]));
+    }
+    plan = fminf(plan, braking_limit(v_min, p->decel_mps2, total));
+    out->speed_mps = app_clamp(plan, v_min, v_max);
+    return isfinite(out->curvature) && isfinite(out->speed_mps);
+}

@@ -12,6 +12,8 @@ uint32_t board_time_us(void);
 bool board_motor_init_zero(void);
 void board_motor_write_en(SideId side, uint32_t duty);
 void board_motor_write_ph(SideId side, bool level);
+/* reverse = false drives the wheel forward (the PH level that was measured on the car). */
+void board_motor_set_reverse(SideId side, bool reverse);
 void board_encoder_init(void);
 uint16_t board_encoder_raw16(SideId side);
 bool board_camera_stop(void);

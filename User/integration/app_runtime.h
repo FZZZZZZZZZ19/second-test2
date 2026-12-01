@@ -1,6 +1,7 @@
 #ifndef APP_RUNTIME_H
 #define APP_RUNTIME_H
-#include "app_core.h"
+#include "control_api.h"
+#include "vision_control.h"
 #include "board_port.h"
 extern AppParam g_app_param;
 bool app_boot_init(void);
@@ -18,12 +19,11 @@ void app_exchange_publish_control(const ControlSnapshot *s);
 void app_exchange_read_control(ControlSnapshot *s);
 void app_exchange_request(uint32_t request);
 uint32_t app_exchange_take_requests(void);
-bool run_manager_step(RunMode *mode, StopReason *reason, uint32_t requests, bool armable,
-                      bool fresh, uint32_t *session);
 bool side_encoder_init(void);
 bool side_encoder_sample(float dt, uint32_t now, SideFeedback *f);
 void motor_init_zero(void);
 void motor_apply_forward(float left, float right);
+void motor_apply(float left, float right, float brake_left, float brake_right);
 void motor_brake_zero(void);
 bool camera_frame_init(void);
 uint8_t camera_frame_init_status(void);

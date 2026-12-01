@@ -3,64 +3,6 @@
 #include "core_math.h"
 #include <math.h>
 
-bool gyro_cached_turn_step(float goal_rad, float entry_rad, float measured_rad, float *omega) {
-    const float margin_rad = .08726646f; /* 5 degrees: smallest goal worth turning */
-    const float residual_rad = .03490659f; /* 2 degrees: leftover heading left for vision to fix */
-    if (!isfinite(goal_rad) || !isfinite(entry_rad) || !isfinite(measured_rad) ||
-        fabsf(goal_rad) <= margin_rad)
-        return false;
-    float direction = copysignf(1, goal_rad);
-    float progress = direction * (measured_rad - entry_rad);
-    float remaining = fabsf(goal_rad) - progress;
-    if (remaining <= residual_rad || progress < -2 * margin_rad)
-        return false;
-    *omega = direction * app_clamp(4 * remaining, .40f, 2.0f);
-    return true;
-}
-
-bool gyro_corner_step(GyroCornerTurn *turn, int8_t direction, uint32_t frame_id,
-                      uint32_t now, float angle_rad, float distance_m, float rearm_m,
-                      float target_rad, float *omega) {
-    const float quarter_turn_rad = 1.57079633f;
-    const float finish_margin_rad = .08726646f; /* Hand back to vision at 85 degrees. */
-    const uint32_t max_turn_ms = 2500u;
-    if (!isfinite(angle_rad) || !isfinite(distance_m)) {
-        *turn = (GyroCornerTurn){0};
-        return false;
-    }
-    if (!turn->active) {
-        if (!direction) {
-            if (!turn->direction || frame_id != turn->finish_frame)
-                turn->direction = 0;
-            return false;
-        }
-        /* A second cue may follow immediately. A repeated same-side L needs
-         * a new entry after the cue cleared, or forward progress past the exit. */
-        /* Same side: re-arm by forward distance only. A reused frame keeps its id while
-         * the car drives on, so an id check here would block the cue until a fresh frame. */
-        if (turn->direction && direction == turn->direction &&
-            distance_m - turn->finish_distance_m < rearm_m)
-            return false;
-        /* Opposite side: may follow immediately, but not on the frame that ended the turn. */
-        if (turn->direction && direction != turn->direction && frame_id == turn->finish_frame)
-            return false;
-        turn->direction = direction;
-        turn->entry_angle_rad = angle_rad;
-        turn->entry_ms = now;
-        turn->target_rad = target_rad > 0 ? target_rad : quarter_turn_rad;
-        turn->active = true;
-    }
-    float remaining = turn->target_rad - turn->direction * (angle_rad - turn->entry_angle_rad);
-    if (remaining <= finish_margin_rad || now - turn->entry_ms >= max_turn_ms) {
-        turn->active = false;
-        turn->finish_frame = frame_id;
-        turn->finish_distance_m = distance_m;
-        return false;
-    }
-    *omega = turn->direction * app_clamp(4 * remaining, .65f, 3.0f);
-    return true;
-}
-
 bool gyro_estimator_step(GyroEstimator *s, float z, float norm, float accel,
                          bool stationary, uint32_t now) {
     if (!isfinite(z) || !isfinite(norm) || !isfinite(accel))
