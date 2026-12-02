@@ -32,7 +32,7 @@ static void styled_line(unsigned row, const char *text, unsigned scale, bool sel
 }
 static void line(unsigned row, const char *text) { styled_line(row,text,1,false); }
 static void draw_tune_element(const ControlSnapshot *s) {
-    char text[24], k[12];
+    char text[32], k[12];
     menu_float_text(k, sizeof k, s->curvature_cmd);
     /* k: pursuit curvature 1/m; s/f: the teammate tracer's state and flag; L: on the held arc. */
     if (tune_element.available)

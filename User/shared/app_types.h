@@ -60,6 +60,7 @@ typedef struct {
     uint32_t frame_id, capture_ms, session_id;
     float curvature_cmd;     /* pure-pursuit curvature, 1/m, right positive */
     float speed_target_mps;  /* planned speed for this path */
+    float aim_dist_m;        /* distance to the aim point, for the gyro latency compensation */
     bool valid;              /* a fresh path was followed */
     bool reused_path;        /* the line was lost this frame; vision kept its last line */
 } MotionRequest;

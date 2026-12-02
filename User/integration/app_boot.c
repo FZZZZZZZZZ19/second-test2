@@ -47,6 +47,7 @@ void app_main_poll(void) {
             request.valid = true;
             request.curvature_cmd = pursuit.curvature;
             request.speed_target_mps = pursuit.speed_mps;
+            request.aim_dist_m = hypotf(pursuit.aim_x, pursuit.aim_z);
         }
         app_exchange_publish_motion(&request);
         debug_view_frame(&frame, &snapshot, preview, observation.element_debug);

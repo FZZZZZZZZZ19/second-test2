@@ -13,4 +13,19 @@ bool pursuit_step(const VisionOutput *v, const AppParam *p, float speed_now, Pur
 float pursuit_curvature(float aim_x, float aim_z);
 /* Largest curvature the wheels can follow: the slow wheel keeps APP_INNER_RATIO of the common speed. */
 float pursuit_curvature_limit(const AppParam *p);
+
+/* Frame-to-frame derivative of the aim curvature (the D part of a steering PD). One update per
+ * fresh frame; `rate` is the low-passed d(kappa)/dt in 1/(m*s). A gap in the frames restarts it. */
+typedef struct {
+    float prev_k, rate;
+    uint32_t prev_ms;
+    bool valid;
+} SteerRate;
+void steer_rate_reset(SteerRate *s);
+float steer_rate_update(SteerRate *s, float k, uint32_t capture_ms);
+
+/* The aim point was computed from a frame captured earlier; the car has since turned by `rotated_rad`
+ * (gyro, left positive). Re-aim at the same ground point from the current heading and return that
+ * curvature (right positive), clamped to +-kmax. Unusable inputs return k unchanged. */
+float pursuit_latency_curvature(float k, float aim_dist_m, float rotated_rad, float kmax);
 #endif

@@ -1,4 +1,5 @@
 #include "app_runtime.h"
+#include "pursuit.h"
 #include "yaw_control.h"
 #include <assert.h>
 #include <math.h>
@@ -74,7 +75,50 @@ static void start_run(float curvature, float speed) {
     assert(output.mode == RUN_TUNE_RUNNING);
 }
 
+/* Steering damping and the gyro latency compensation, both on top of the pursuit curvature. */
+static void check_steering_refinements(void) {
+    /* Damping: a jump of the aim curvature between frames is led by Kd * d(kappa)/dt, then it settles. */
+    reset();
+    start_run(0, 1.0f);
+    follow(30, 0, 1.0f);
+    assert(output.curvature_cmd == 0);
+    publish(1.0f, 1.0f);
+    tick(0);
+    assert(output.curvature_cmd > 1.2f && output.curvature_cmd <= pursuit_curvature_limit(&g_app_param));
+    follow(100, 1.0f, 1.0f);
+    assert(fabsf(output.curvature_cmd - 1.0f) < 1e-3f);
+    g_app_param.steer_kd_s = 0; /* Kd 0 passes the curvature through unchanged */
+    follow(5, 0, 1.0f);
+    publish(1.0f, 1.0f);
+    tick(0);
+    assert(output.curvature_cmd == 1.0f);
+    tick(REQ_HALT);
+
+    /* Gyro: the frame is aimed from the heading at arrival; a later left turn moves the aim point right. */
+    reset();
+    g_app_param.flags |= APP_FLAG_GYRO_LOOP;
+    gyro_ready();
+    start_run(0, 1.0f);
+    for (unsigned i = 0; i < 50; i++) { gyro_ready(); publish(0, 1.0f); tick(0); }
+    gyro_ready();
+    publish(0, 1.0f);
+    motion.aim_dist_m = .5f;
+    tick(0);
+    assert(fabsf(output.curvature_cmd) < 1e-6f);               /* arrival: nothing has turned yet */
+    app_control_publish_gyro(&(GyroMeasurement){.stamp_ms = board_time_ms(), .status = GYRO_READY, .angle_rad = .1f});
+    tick(0);                                                   /* same frame, the car turned left by 0.1 rad */
+    assert(!output.lost && fabsf(output.curvature_cmd - 2 * sinf(.1f) / .5f) < 1e-3f);
+    app_control_publish_gyro(&(GyroMeasurement){.stamp_ms = board_time_ms(), .status = GYRO_READY, .angle_rad = -.1f});
+    tick(0);
+    assert(fabsf(output.curvature_cmd + 2 * sinf(.1f) / .5f) < 1e-3f); /* turned right: the point is on the left */
+    g_app_param.flags &= ~APP_FLAG_GYRO_LOOP;                  /* gyro loop off: no compensation */
+    tick(0);
+    assert(fabsf(output.curvature_cmd) < 1e-6f);
+    tick(REQ_HALT);
+}
+
 int main(void) {
+    check_steering_refinements();
     /* Idle: nothing is driven. */
     reset();
     assert(output.mode == RUN_STATIC_DEBUG && output.duty[0] == 0 && output.duty[1] == 0);
@@ -100,7 +144,7 @@ int main(void) {
     /* Lost line: keep the arc, fade it to straight over APP_LOST_HOLD_M of travel. */
     follow(100, 2.0f, 1.0f);
     float k_before = output.curvature_cmd;
-    assert(fabsf(k_before - 2.0f) < 1e-6f);
+    assert(fabsf(k_before - 2.0f) < 1e-3f); /* the steering damping term has almost died out */
     publish_lost();
     tick(0);
     assert(output.lost && fabsf(output.curvature_cmd - 2.0f) < 1e-3f);      /* no travel yet */

@@ -8,9 +8,12 @@ enum { PARAM_FLOAT_COUNT = 0 APP_FLOAT_FIELDS(PARAM_COUNT) };
 #undef PARAM_COUNT
 _Static_assert(32 + 4 * PARAM_FLOAT_COUNT <= 248, "parameter payload exceeds record");
 _Static_assert(PARAM_FLOAT_COUNT <= UINT8_MAX, "float count fits in one byte");
-/* Schema 20 is the first record layout of the pure-pursuit firmware. Schema 17 (V1.8.x) is still
- * read once so that measured geometry, camera calibration and wheel-speed tuning survive. */
-enum { PARAM_SCHEMA = 20, LEGACY_SCHEMA = 17 };
+/* Schema 20 is the first record layout of the pure-pursuit firmware; schema 21 appends steer_kd_s and
+ * recenter_gain (a schema 20 record keeps its 34 floats and takes the defaults for those two).
+ * Schema 17 (V1.8.x) is still read once so that measured geometry, camera calibration and
+ * wheel-speed tuning survive. */
+enum { PARAM_SCHEMA = 21, PREV_SCHEMA = 20, PREV_FLOAT_COUNT = 34, LEGACY_SCHEMA = 17 };
+_Static_assert(PARAM_FLOAT_COUNT == PREV_FLOAT_COUNT + 2, "schema 21 appends exactly two floats");
 void param_defaults(AppParam *p) {
     memset(p, 0, sizeof(*p));
     control_param_defaults(p);
@@ -57,6 +60,8 @@ static bool validate_param(const AppParam *p, bool allow_missing) {
         p->tune_duration_s < APP_TUNE_MIN_S || p->tune_duration_s > APP_TUNE_MAX_S)
         return false;
     if (!param_yaw_gain_valid(p->yaw_kp) || !param_yaw_gain_valid(p->yaw_ki))
+        return false;
+    if (p->steer_kd_s < 0 || p->steer_kd_s > .5f || p->recenter_gain < 0 || p->recenter_gain > 1)
         return false;
     if (p->flags & ~APP_FLAG_MASK)
         return false;
@@ -185,14 +190,17 @@ bool param_decode(const uint8_t in[APP_PARAM_RECORD_BYTES], AppParam *p, uint32_
     if (schema == LEGACY_SCHEMA) {
         if (!decode_legacy(in, &candidate))
             return false;
-    } else if (schema == PARAM_SCHEMA) {
-        if (get32(in + 12) != PARAM_FLOAT_COUNT)
+    } else if (schema == PARAM_SCHEMA || schema == PREV_SCHEMA) {
+        const unsigned stored = schema == PARAM_SCHEMA ? PARAM_FLOAT_COUNT : PREV_FLOAT_COUNT;
+        if (get32(in + 12) != stored)
             return false;
-        memset(&candidate, 0, sizeof(candidate));
-        unsigned offset = 32;
+        param_defaults(&candidate); /* floats the record does not carry keep their defaults */
+        unsigned offset = 32, index = 0;
 #define DECODE(nm)                                                                                 \
-    candidate.nm = getf(in + offset);                                                              \
-    offset += 4;
+    if (index++ < stored) {                                                                        \
+        candidate.nm = getf(in + offset);                                                          \
+        offset += 4;                                                                               \
+    }
         APP_FLOAT_FIELDS(DECODE)
 #undef DECODE
         uint32_t signs = get32(in + 20);

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "app_runtime.h"
 #include "control_api.h"
+#include "pursuit.h"
 #include "yaw_control.h"
 #include <math.h>
 #include <string.h>
@@ -18,6 +19,9 @@ static float last_track_speed;  /* last planned speed from a fresh path */
 static volatile bool initialized, camera_ok;
 static GyroMeasurement gyro_latest;
 static float yaw_integral;
+static SteerRate steer;         /* d(kappa)/dt over fresh frames: the damping term */
+static float good_gyro_angle;   /* gyro angle when `good` arrived */
+static float good_rot0;         /* rotation between capture and arrival: gyro rate * age */
 void app_control_publish_gyro(const GyroMeasurement *measurement) {
     BoardIrqToken token = board_irq_save();
     gyro_latest = *measurement;
@@ -39,6 +43,8 @@ void app_control_init(void) {
     yaw_integral = 0;
     last_track_speed = 0;
     good_dist_m = 0;
+    steer_rate_reset(&steer);
+    good_gyro_angle = good_rot0 = 0;
     previous_us = board_time_us();
     initialized = true;
     app_exchange_publish_control(&status);
@@ -51,6 +57,7 @@ static void clear_outputs(void) {
     status.curvature_cmd = status.speed_plan_mps = 0;
     status.lost = false;
     yaw_integral = 0;
+    steer_rate_reset(&steer);
 }
 static void fault(StopReason r) {
     status.mode = RUN_FAULT;
@@ -130,6 +137,13 @@ void app_control_tick_isr(void) {
                    good.session_id != incoming.session_id) {
             good = incoming;
             good_dist_m = dist_now_m;
+            /* The frame is already `age` old: remember where the gyro was when it arrived and how
+             * far the car turned while the frame was being processed. */
+            float age_s = fminf((float)(uint32_t)(now - incoming.capture_ms) * .001f,
+                                (float)APP_TUNE_FRAME_AGE_MS * .001f);
+            good_gyro_angle = status.gyro.angle_rad;
+            good_rot0 = gyro_ready ? status.gyro.rate_radps * age_s : 0;
+            (void)steer_rate_update(&steer, incoming.curvature_cmd, incoming.capture_ms);
         }
     }
     status.vision_age_ms = good.valid ? now - good.capture_ms : UINT32_MAX;
@@ -233,7 +247,14 @@ void app_control_tick_isr(void) {
                         (incoming.session_id == status.session_id && incoming.reused_path);
             float curvature, speed;
             if (!lost) {
+                const float kmax = pursuit_curvature_limit(&g_app_param);
                 curvature = good.curvature_cmd;
+                /* Gyro: aim from the heading the car has now, not the one at capture time. */
+                if (gyro_enabled && gyro_ready)
+                    curvature = pursuit_latency_curvature(curvature, good.aim_dist_m,
+                        status.gyro.angle_rad - good_gyro_angle + good_rot0, kmax);
+                /* Damping: lead by the filtered change of the aim curvature between frames. */
+                curvature = app_clamp(curvature + g_app_param.steer_kd_s * steer.rate, -kmax, kmax);
                 speed = good.speed_target_mps;
                 last_track_speed = speed;
             } else {

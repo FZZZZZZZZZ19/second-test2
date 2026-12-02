@@ -70,8 +70,15 @@ int main(void) {
     assert(!strcmp(menu_label(&m, 0), "drive") && !strcmp(menu_label(&m, 3), "camera calib") &&
            !strcmp(menu_label(&m, 4), "save to flash") && !strcmp(menu_label(&m, 5), "back"));
     pick(&m, "drive"); way(&m, 1);
-    assert(m.page == MENU_DRIVE && menu_count(&m) == 10 && !strcmp(menu_label(&m, 9), "back"));
-    assert(!strcmp(menu_label(&m, 0), "aim base m") && !strcmp(menu_label(&m, 8), "brake duty"));
+    assert(m.page == MENU_DRIVE && menu_count(&m) == 12 && !strcmp(menu_label(&m, 11), "back"));
+    assert(!strcmp(menu_label(&m, 0), "aim base m") && !strcmp(menu_label(&m, 8), "brake duty") &&
+           !strcmp(menu_label(&m, 9), "steer Kd s") && !strcmp(menu_label(&m, 10), "recenter 0..1"));
+    assert(edit_field(&m, &p, "steer Kd s", "0.05") && fabsf(p.steer_kd_s - .05f) < 1e-6f);
+    assert(!edit_field(&m, &p, "steer Kd s", "0.9") && fabsf(p.steer_kd_s - .05f) < 1e-6f);
+    assert(edit_field(&m, &p, "recenter 0..1", "0.4") && fabsf(p.recenter_gain - .4f) < 1e-6f);
+    assert(!edit_field(&m, &p, "recenter 0..1", "1.5") && fabsf(p.recenter_gain - .4f) < 1e-6f);
+    p.steer_kd_s = APP_STEER_KD_DEFAULT_S;
+    p.recenter_gain = APP_RECENTER_DEFAULT;
 
     /* Edit a value: the typed text is applied only when it is in range. */
     assert(edit_field(&m, &p, "aim base m", "0.45") && fabsf(p.aim_base_m - .45f) < 1e-6f);

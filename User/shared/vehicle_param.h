@@ -20,7 +20,8 @@
     X(aim_base_m) X(aim_gain_s) X(aim_max_m)                                                       \
     X(debug_speed_mps) X(tune_duration_s) X(yaw_kp) X(yaw_ki)                                      \
     X(ground_h0) X(ground_h1) X(ground_h2) X(ground_h3)                                            \
-    X(ground_h4) X(ground_h5) X(ground_h6) X(ground_h7)
+    X(ground_h4) X(ground_h5) X(ground_h6) X(ground_h7)                                            \
+    X(steer_kd_s) X(recenter_gain)
 typedef struct {
 #define DECL_FIELD(n) float n;
     APP_FLOAT_FIELDS(DECL_FIELD)

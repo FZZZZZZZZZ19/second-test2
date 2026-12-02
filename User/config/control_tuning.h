@@ -39,5 +39,8 @@ static inline void control_param_defaults(AppParam *p) {
     p->tune_duration_s = APP_TUNE_DEFAULT_S;
     p->yaw_kp = APP_YAW_KP_DEFAULT;
     p->yaw_ki = APP_YAW_KI_DEFAULT;
+    /* Steering damping (derivative of the aim curvature) and near-aim recentering. */
+    p->steer_kd_s = APP_STEER_KD_DEFAULT_S;
+    p->recenter_gain = APP_RECENTER_DEFAULT;
 }
 #endif

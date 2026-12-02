@@ -1,6 +1,6 @@
 #ifndef APP_CONFIG_H
 #define APP_CONFIG_H
-#define APP_VERSION "2.0.0"
+#define APP_VERSION "2.1.0"
 /* Gyro (optional yaw-rate inner loop, off by default). */
 #define APP_GYRO_PERIOD_MS 5u
 #define APP_GYRO_TIMEOUT_MS 50u
@@ -12,6 +12,13 @@
 #define APP_MAX_SPEED_MPS 5.0f
 #define APP_INNER_RATIO 0.10f      /* slowest wheel keeps at least this share of the common speed */
 #define APP_YAW_SLEW_RADPS2 80.0f  /* shock protection only; pure pursuit is smooth */
+/* Steering refinements around the pure-pursuit curvature. */
+#define APP_STEER_KD_DEFAULT_S 0.03f   /* curvature derivative gain, seconds (AuTop-style PD, D part) */
+#define APP_STEER_D_TAU_S 0.05f        /* low-pass time constant of the frame-to-frame derivative */
+#define APP_STEER_D_GAP_MS 100u        /* a longer gap between fresh frames (line lost) restarts the derivative */
+#define APP_RECENTER_DEFAULT 0.25f     /* blend of the near-aim curvature into the far-aim curvature */
+#define APP_RECENTER_AIM_M 0.20f       /* near aim distance along the path for the recentering */
+#define APP_LATENCY_MAX_ROT_RAD 1.0f   /* gyro latency compensation is skipped beyond this rotation */
 /* Run start and vision loss. */
 #define APP_TUNE_DEFAULT_S 10.0f
 #define APP_TUNE_MIN_S 0.5f

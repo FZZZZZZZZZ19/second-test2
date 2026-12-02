@@ -17,6 +17,54 @@ float pursuit_curvature_limit(const AppParam *p) {
     return b > 0 ? 2 * (1 - APP_INNER_RATIO) / b : 10.0f;
 }
 
+/* Point at arc length `dist` along the smoothed path (ss/sx/sz already filled for n samples). */
+static void point_at(unsigned n, float dist, float *x, float *z) {
+    unsigned j = 1;
+    while (j + 1 < n && ss[j] < dist)
+        j++;
+    float seg = ss[j] - ss[j - 1];
+    float t = seg > 1e-6f ? app_clamp((dist - ss[j - 1]) / seg, 0, 1) : 1;
+    *x = sx[j - 1] + (sx[j] - sx[j - 1]) * t;
+    *z = sz[j - 1] + (sz[j] - sz[j - 1]) * t;
+}
+
+void steer_rate_reset(SteerRate *s) {
+    *s = (SteerRate){0};
+}
+
+float steer_rate_update(SteerRate *s, float k, uint32_t capture_ms) {
+    if (!isfinite(k)) {
+        steer_rate_reset(s);
+        return 0;
+    }
+    float rate = s->rate;
+    if (s->valid) {
+        uint32_t dt_ms = capture_ms - s->prev_ms;
+        if (dt_ms == 0)
+            return s->rate; /* the same frame again */
+        if (dt_ms >= 5 && dt_ms <= APP_STEER_D_GAP_MS) {
+            float dt = (float)dt_ms * .001f;
+            rate += dt / (APP_STEER_D_TAU_S + dt) * ((k - s->prev_k) / dt - rate);
+        } else
+            rate = 0; /* frames were missing or out of order: no derivative across the gap */
+    }
+    s->prev_k = k;
+    s->prev_ms = capture_ms;
+    s->valid = true;
+    s->rate = rate;
+    return rate;
+}
+
+float pursuit_latency_curvature(float k, float aim_dist_m, float rotated_rad, float kmax) {
+    if (!isfinite(k) || !isfinite(aim_dist_m) || !isfinite(rotated_rad) || !isfinite(kmax) ||
+        aim_dist_m < .05f || fabsf(rotated_rad) > APP_LATENCY_MAX_ROT_RAD)
+        return k;
+    /* kappa = 2 sin(b) / d for an aim point at bearing b (right positive). A left turn of the car
+     * by psi moves a fixed ground point to the right in the car frame: b' = b + psi. */
+    float bearing = asinf(app_clamp(k * aim_dist_m * .5f, -1, 1));
+    return app_clamp(2 * sinf(bearing + rotated_rad) / aim_dist_m, -kmax, kmax);
+}
+
 /* Unsigned curvature of the circle through three samples. */
 static float circle_curvature(unsigned a, unsigned b, unsigned c) {
     float abx = sx[b] - sx[a], abz = sz[b] - sz[a];
@@ -71,15 +119,20 @@ bool pursuit_step(const VisionOutput *v, const AppParam *p, float speed_now, Pur
     aim = app_clamp(aim, p->aim_base_m, p->aim_max_m);
     if (aim > total)
         aim = total;
-    unsigned j = 1;
-    while (j + 1 < n && ss[j] < aim)
-        j++;
-    float seg = ss[j] - ss[j - 1];
-    float t = seg > 1e-6f ? app_clamp((aim - ss[j - 1]) / seg, 0, 1) : 1;
-    out->aim_x = sx[j - 1] + (sx[j] - sx[j - 1]) * t;
-    out->aim_z = sz[j - 1] + (sz[j] - sz[j - 1]) * t;
+    point_at(n, aim, &out->aim_x, &out->aim_z);
     float kmax = pursuit_curvature_limit(p);
-    out->curvature = app_clamp(pursuit_curvature(out->aim_x, out->aim_z), -kmax, kmax);
+    float k_far = app_clamp(pursuit_curvature(out->aim_x, out->aim_z), -kmax, kmax);
+    /* Recentering: blend toward the curvature of a nearer aim point. On a steady arc both agree and
+     * nothing changes; when the body is not lined up with the path the near point reacts first. */
+    float k = k_far;
+    float near_d = fminf(APP_RECENTER_AIM_M, aim);
+    if (p->recenter_gain > 0 && near_d < aim) {
+        float nx, nz;
+        point_at(n, near_d, &nx, &nz);
+        float k_near = app_clamp(pursuit_curvature(nx, nz), -kmax, kmax);
+        k = k_far + p->recenter_gain * (k_near - k_far);
+    }
+    out->curvature = app_clamp(k, -kmax, kmax);
 
     /* Speed plan over the visible path: corner speed at every sample, limited by the distance
      * available to brake into it. The path end counts as a corner at the floor speed, so the car
