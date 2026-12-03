@@ -6,8 +6,8 @@
 typedef struct { int x, y; } TeamPixel;
 
 /* 视觉 -> 电控：每帧返回 final_line 的前 TEAM_VISION_LINE_POINTS 个点，
- * 点数不足时返回实际个数（最多 50 个），不补无效点。 */
-#define TEAM_VISION_LINE_POINTS 50
+ * 点数不足时返回实际个数（最多 100 个），不补无效点。 */
+#define TEAM_VISION_LINE_POINTS 100
 
 typedef struct {
     uint8_t x, y;   /* 原图像素坐标，x∈[0,187]、y∈[0,119] */
@@ -24,7 +24,7 @@ typedef struct {
 void team_vision_reset(void);
 bool team_vision_points(const FrameView *frame, int preview_px, TeamPixel points[3],
                         TeamPixel *near_mid, int *element, int *stage);
-/* 电控读取入口：final_line 的前 50 个点（不够就返回实际个数）。 */
+/* 电控读取入口：final_line 的前 100 个点（不够就返回实际个数）。 */
 const TeamVisionLine *team_vision_line(void);
 /* V2.0 纯跟踪链路：最近一帧新寻到的中线，x,y 像素对，从近到远；
  * 本帧沿用旧线时返回 NULL（此时中线属于更早的帧）。视图在下一次
