@@ -1,99 +1,101 @@
-
-//// 注意：reality_x1,reality_x2,reality_x3,reality_y1,reality_y2,reality_y3,state,flag是要暴露出来的量
+/*
+ * 视觉识别（与队友 camera_no_comments.c 同一套算法）。
+ *
+ * 与参考实现的对应关系（保持主题思路完全一致，只改必要的适配细节）：
+ *   GetThre / mybinary / mypadding        大津阈值、二值化、边界清零
+ *   find_y_start / find_start             底部找白线起点（左右外侧黑点）
+ *   white_toward / forward_ready / forward  Moore 邻域爬线（左右边线）
+ *   get_first_point / pred_points         车头近点、预瞄点（欧氏距离）
+ *   line_seg_dir / line_seg_compact       段方向、压缩成折点
+ *   find_cross_at / find_cross_at_vote    矩形边框扫描 + 三尺寸投票
+ *   analyze / update_info                 状态(0普通/1三岔/2十字)与补线
+ *   fill_none / fill_three_way / fill_four_way
+ *   connect_line / make_final_line        补成连续中线 final_line
+ *
+ * 相对参考实现只做了三类适配（不影响识别结果）：
+ *   1) 输入不再是 mt9v03x_image[][], 而是 FrameView + stride；
+ *   2) 二值图按位压缩，坐标/方向用最小整型，保证 64 KiB SRAM 放得下；
+ *   3) 去掉 SCUT 画图/日志（画图由 integration/debug_view.c 负责），
+ *      并把 final_line 的前 TEAM_VISION_LINE_POINTS 个点发布给电控。
+ *
+ * 电控接口：每帧识别后由 publish_control_line() 把 final_line[0..n-1]
+ * （n = min(final_statics, TEAM_VISION_LINE_POINTS)，不够就返回实际个数）
+ * 拷贝到 team_vision_line() 返回的结构里，count / fresh / 帧号时间戳齐全。
+ */
 #include "vision_all.h"
 
 #include <string.h>
 
-#define SCUT_IMAGE_H ((int)APP_HEIGHT)
 #define SCUT_IMAGE_W ((int)APP_WIDTH)
-enum { MAX_STEP = (SCUT_IMAGE_H + SCUT_IMAGE_W)*3, LINE_LENGTH = 200 };
+#define SCUT_IMAGE_H ((int)APP_HEIGHT)
+
+/* 单侧巡线点上限：和参考实现一样取 (H+W)*3。 */
+enum { MAX_STEP = (SCUT_IMAGE_H + SCUT_IMAGE_W) * 3, LINE_LENGTH = 200 };
+
+_Static_assert(TEAM_VISION_LINE_POINTS <= 255, "count is uint8_t");
+_Static_assert(MAX_STEP < 65535, "line indices are int16_t");
+
+/* 8 邻域方向，按屏幕坐标顺时针排列：
+ * 0=E 1=SE 2=S 3=SW 4=W 5=NW 6=N 7=NE */
+static const int DIR8[8][2] = {
+    { 1,  0}, { 1,  1}, { 0,  1}, {-1,  1},
+    {-1,  0}, {-1, -1}, { 0, -1}, { 1, -1}
+};
+
 static const FrameView *source_frame;
-static uint8_t g_binary[SCUT_IMAGE_H][(SCUT_IMAGE_W+7)/8];
-static const int experience_value=20;
 
-static int Offset_x = 6;
-static int Offset_y = 10;
+/* 二值图按位存：120*188 字节太占 SRAM，每行 24 字节共 2880 字节。
+ * 位序与旧版一致：坐标 (x,y) 在位图 g_binary[y][x>>3] 的 (x&7) 位。 */
+static uint8_t g_binary[SCUT_IMAGE_H][(SCUT_IMAGE_W + 7) / 8];
 
-static int lx,ly,rx,ry;
-
-/* 这些数组都放在 .bss 里，芯片只有 64 KiB SRAM（可用约 61 KiB），
- * 所以按实际取值范围选最小类型：
- *   坐标 x∈[0,187]、y∈[0,119]  -> uint8_t
- *   8 邻域方向 0..7             -> int8_t
- * 补连续后的中线只由 <=LINE_LENGTH 个点插值得到，容量不需要 MAX_STEP。 */
+/* 左右边线点列。坐标 x∈[0,187]、y∈[0,119]，uint8_t 足够。
+ * 方向 0..7（-1 表示无效）用 int8_t。 */
 static uint8_t l_points[MAX_STEP][2], r_points[MAX_STEP][2];
+static int8_t l_points_dir[MAX_STEP], r_points_dir[MAX_STEP];
 static int l_statics, r_statics;
-static int min_statics;
-static int16_t target_l_line[LINE_LENGTH][2];
-static int16_t target_r_line[LINE_LENGTH][2];
-static int8_t l_points_dir[MAX_STEP];
-static int8_t r_points_dir[MAX_STEP];
+
+/* 目标中线（补线结果，最多 LINE_LENGTH 点）与补连续后的 final_line。
+ * final_line 容量与参考实现的 MAX_STEP 一致。 */
 static int16_t target_mid_line[LINE_LENGTH][2];
-static int target_statics,target_l_statics,target_r_statics;
-enum { FINAL_LINE_MAX = 512 };             /* 连续中线容量：单侧轨迹约 120~300 点 */
-static int16_t final_line[FINAL_LINE_MAX][2];  /* 补连续后的中线 */
-static int final_statics = 0;              /* final_line 的有效点数 */
-static void getmin_statics(void)
-{
-    min_statics = l_statics >= r_statics ? r_statics : l_statics; 
-}
+static int target_statics;
+static int16_t final_line[MAX_STEP][2];
+static int final_statics;
 
-static void reset_points(void)
-{
-    // int i;
-    // for (i = 0; i < MAX_STEP; i++) {
-    //     l_points[i][0] = -1;
-    //     l_points[i][1] = -1;
-    //     r_points[i][0] = -1;
-    //     r_points[i][1] = -1;
-    //     l_points_dir[i] = -1;
-    //     r_points_dir[i] = -1;
-    // }
-    l_statics = 0;
-    r_statics = 0;
-}
+/* 起点：白线左右外侧的黑点（find_y_start 给出）。 */
+static int lx, ly, rx, ry;
+static int first_point_x, first_point_y;
 
-static void reset_lrxy(void)
-{
-    lx = -1;
-    rx = -1;
-    ly = -1;
-    ry = -1;
-}
+/* 预瞄点（参考实现的 X1/Y1 中点和 X2/Y2 远点）与近段补采点。 */
+static int X1 = -1, Y1 = -1, X2 = -1, Y2 = -1;
+static int pred_near_x = -1, pred_near_y = -1;
 
-static void reset_target_line(void)
-{
-    for(int i = 0;i<LINE_LENGTH;i++)
-    {
-        target_l_line[i][0] = -1;
-        target_r_line[i][0] = -1;
-        target_mid_line[i][0] = -1;
-        target_l_line[i][1] = -1;
-        target_r_line[i][1] = -1;
-        target_mid_line[i][1] = -1;
-    }
-    target_statics = 0;
-    target_l_statics = 0;
-    target_r_statics = 0;
-}
+/* 元素状态：0=普通 1=三岔 2=十字（与参考实现一致）。
+ * LR/offset_dir/can_retrace 供补线选择使用。 */
+static int state = 0;
+static int LR = 0;
+static int offset_dir = -1;
+static int can_retrace = 0;
 
-static void reset_target_l(void)
-{
-    for(int i = 0;i<LINE_LENGTH;i++)
-    {
-        target_l_line[i][0] = -1;
-        target_l_line[i][1] = -1;
-    }
-    target_l_statics = 0;
-}
+/* 上一帧的预瞄点缓存：本帧没重新寻到线时沿用（stage=0）。 */
+static int px1 = -1, px2 = -1, px3 = -1, py1 = -1, py2 = -1, py3 = -1;
+
+/* 本帧是否重新寻到可用中线：1=新线 0=沿用上一帧。 */
+static int is_have_line = 0;
+
+/* 电控接口：本帧 final_line 的前 50 个点。 */
+static TeamVisionLine control_line;
+
+/* ---------------- 阈值与二值化 ---------------- */
 
 /**
  * @brief 大津法（Otsu）阈值。
- * @param[in] value 经验偏移量；正常传 0。
+ * @param[in] value 经验偏移量；参考实现传 10。
+ * @note 直方图用 uint16_t（最大计数 188*120=22560，不会溢出），
+ *       栈占用 512 字节，比 int 版本省一半。
  */
 static int GetThre(int value)
 {
-    uint16_t amount[256] = {0};          /* 计数可达 22560，不能用 unsigned char */
+    uint16_t amount[256];
     int area = SCUT_IMAGE_W * SCUT_IMAGE_H;
     int area_bg = 0;
     int thre = 128;                 /* 全图同灰度时的兜底阈值 */
@@ -102,9 +104,11 @@ static int GetThre(int value)
     unsigned long sum_bg = 0;
     int x, y;
 
+    memset(amount, 0, sizeof amount);
     for (y = 0; y < SCUT_IMAGE_H; y++) {
+        const uint8_t *row = source_frame->pixels + (unsigned)y * source_frame->stride;
         for (x = 0; x < SCUT_IMAGE_W; x++) {
-            amount[source_frame->pixels[y*source_frame->stride+x]]++;
+            amount[row[x]]++;
         }
     }
 
@@ -135,7 +139,6 @@ static int GetThre(int value)
             thre = x;
         }
     }
-    if (sigma_max < 0) return -1;
     thre = thre + value;
     if (thre < 0)   { thre = 0; }
     if (thre > 255) { thre = 255; }
@@ -143,92 +146,73 @@ static int GetThre(int value)
 }
 
 /**
- * @brief 常规的二值化函数。
- * @param[in] thre 阈值
+ * @brief 二值化：灰度 > 阈值记白（位图置 1），否则黑。
  */
-static void mybinary(int threshold)
+static void mybinary(int thre)
 {
-    memset(g_binary,0,sizeof g_binary);
-    for (int y=2; y<SCUT_IMAGE_H-2; y++) {
-        const uint8_t *row=source_frame->pixels+y*source_frame->stride;
-        for (int x=2; x<SCUT_IMAGE_W-2; x++)
-            if (row[x]>threshold)
-                g_binary[y][x/8] |= (uint8_t)(1u<<(x%8));
+    memset(g_binary, 0, sizeof g_binary);
+    for (int y = 0; y < SCUT_IMAGE_H; y++) {
+        const uint8_t *row = source_frame->pixels + (unsigned)y * source_frame->stride;
+        for (int x = 0; x < SCUT_IMAGE_W; x++) {
+            if (row[x] > thre) {
+                g_binary[y][x >> 3] |= (uint8_t)(1u << (x & 7));
+            }
+        }
     }
 }
 
-/* g_binary 是位压缩的（每个字节存 8 个像素），清像素必须按位清，
- * 不能像以前那样把 x 当成字节下标写 —— 那样每行只占 (W+7)/8 字节，
- * x 一超过这个范围就会写到别的行甚至数组外面（未定义行为）。 */
 static void clear_binary_pixel(int x, int y)
 {
     g_binary[y][x >> 3] &= (uint8_t)~(1u << (x & 7));
 }
 
-int mypadding(int pad)
+/**
+ * @brief 把图像四周 pad 圈像素清黑，避免巡边贴边死循环。
+ */
+static int mypadding(int pad)
 {
-    if(pad >= 10)
-    {
+    if (pad >= 10) {
         return 0;
-    }
-    else{
-        for(int i = 0;i<pad;i++)
-        {
+    } else {
+        for (int i = 0; i < pad; i++) {
             int top = i, bottom = SCUT_IMAGE_H - 1 - i;
             int left = i, right = SCUT_IMAGE_W - 1 - i;
-            for(int x = 0;x<SCUT_IMAGE_W;x++)
-            {
-                clear_binary_pixel(x,top);
-                clear_binary_pixel(x,bottom);
+            for (int x = 0; x < SCUT_IMAGE_W; x++) {
+                clear_binary_pixel(x, top);
+                clear_binary_pixel(x, bottom);
             }
-            for(int y = 0;y < SCUT_IMAGE_H;y++)
-            {
-                clear_binary_pixel(left,y);
-                clear_binary_pixel(right,y);
+            for (int y = 0; y < SCUT_IMAGE_H; y++) {
+                clear_binary_pixel(left, y);
+                clear_binary_pixel(right, y);
             }
         }
         return 1;
     }
 }
 
-/**
- * @brief 防止访问出界的一种方式。
- * @param[in] x,y 要检查的点的坐标
- */
 static int is_white(int x, int y)
 {
     if (x < 0 || x >= SCUT_IMAGE_W || y < 0 || y >= SCUT_IMAGE_H) {
         return 0;
     }
-    return (g_binary[y][x/8] >> (x%8)) & 1u;
+    return (g_binary[y][x >> 3] >> (x & 7)) & 1u;
 }
 
-/**
- * @brief 绝对值函数
-*/
 static int myabs(int v)
 {
     return (v < 0) ? -v : v;
 }
 
-/**
- * @brief 返回小的值
-*/
-static int mymin(int a,int b)
+static int mymin(int a, int b)
 {
-    return a>=b ? b : a;
+    return a >= b ? b : a;
 }
+
+/* ---------------- 起点与爬线 ---------------- */
 
 /**
  * @brief 在某一行里找一段宽度合适的白线，作为起始行。
- *
- * 只接受宽度 3..45 且不贴左右边界的白段：
- *   - 太宽的是横向赛道/大面积反光，不是当前要跟的线；
- *   - 贴边界的段无法在白线两侧各留一个黑点作起点。
- * 在候选段里选中点离画面中心最近的一段。
- *
- * @param[in] start_y 要检查的行
- * @return 1 = 找到；0 = 本行没有合适的白段
+ * 只接受宽度 3..40 且不贴左右边界的白段，并选中点离画面中心最近的一段。
  */
 static int find_y_start(int start_y)
 {
@@ -245,7 +229,6 @@ static int find_y_start(int start_y)
     while (x < SCUT_IMAGE_W) {
         int left, right, width, mid, dist;
 
-        /* 跳过黑像素，找到一段白像素 */
         while (x < SCUT_IMAGE_W && !is_white(x, start_y)) {
             x++;
         }
@@ -280,18 +263,13 @@ static int find_y_start(int start_y)
         return 0;
     }
 
-    lx = best_left - 1;             /* 黑点：白线左侧 */
+    lx = best_left - 1;             /* 白线左侧的黑点 */
     ly = start_y;
-    rx = best_right + 1;            /* 黑点：白线右侧 */
+    rx = best_right + 1;            /* 白线右侧的黑点 */
     ry = start_y;
     return 1;
 }
 
-/**
- * @brief 从 start_y 往上最多找 max_line 行，找到合适的起始白段。
- * @param[in] start_y 开始的行
- * @param[in] max_line 最多检查的行数
- */
 static int find_start(int start_y, int max_line)
 {
     int i;
@@ -308,74 +286,45 @@ static int find_start(int start_y, int max_line)
     return 0;
 }
 
-int flx = 0;
-int fly = SCUT_IMAGE_H - 1;
-int frx = SCUT_IMAGE_W - 1;
-int fry = SCUT_IMAGE_H - 1;
-
-int first_point_x,first_point_y;
-void get_first_point(void)
+static void get_first_point(void)
 {
-    flx = lx;
-    fly = ly;
-    frx = rx;
-    fry = ry;
-    first_point_x = (flx + frx)/2;
-    first_point_y = (fly + fry)/2;
+    first_point_x = (lx + rx) / 2;
+    first_point_y = (ly + ry) / 2;
 }
 
-void reset_first_point(void)
-{
-    flx = -1;
-    fly = -1;
-    frx = -1;
-    fry = -1;
-    first_point_x = -1;
-    first_point_y = -1;
-}
-
-/* 8 邻域方向，按屏幕坐标顺时针排列：
- * 0=E 1=SE 2=S 3=SW 4=W 5=NW 6=N 7=NE */
-static const int DIR8[8][2] = {
-    { 1,  0}, { 1,  1}, { 0,  1}, {-1,  1},
-    {-1,  0}, {-1, -1}, { 0, -1}, { 1, -1}
-};
-
-void put_info(int x, int y, int dir, int lr)
+static void put_info(int x, int y, int dir, int lr)
 {
     if (lr == 0) {
         if (l_statics >= MAX_STEP) {
             return;
         }
-        l_points[l_statics][0] = x;
-        l_points[l_statics][1] = y;
-        l_points_dir[l_statics] = dir;
+        l_points[l_statics][0] = (uint8_t)x;
+        l_points[l_statics][1] = (uint8_t)y;
+        l_points_dir[l_statics] = (int8_t)dir;
         l_statics++;
     } else {
         if (r_statics >= MAX_STEP) {
             return;
         }
-        r_points[r_statics][0] = x;
-        r_points[r_statics][1] = y;
-        r_points_dir[r_statics] = dir;
+        r_points[r_statics][0] = (uint8_t)x;
+        r_points[r_statics][1] = (uint8_t)y;
+        r_points_dir[r_statics] = (int8_t)dir;
         r_statics++;
     }
 }
 
+static void reset_points(void)
+{
+    l_statics = 0;
+    r_statics = 0;
+}
+
 /**
  * @brief 沿白线边界走一步（Moore 邻域跟踪）。
- *
- * 当前点 (x,y) 是白线边界上的白点，(bx,by) 是上一步记录的黑点（回溯点）。
  * lr=0 走左边线：从回溯方向开始顺时针找下一个白点；
- * lr=1 走右边线：逆时针找。这样左右两条边会朝相反方向绕过同一个白区。
- *
- * @param[in,out] x,y  当前白点
- * @param[out]    dir  本次移动的方向索引 0..7
- * @param[in,out] bx,by 回溯点
- * @param[in]     lr   0=左边线，1=右边线
- * @return 1=走了一步；0=找不到下一个白点
+ * lr=1 走右边线：逆时针找。
  */
-int one_step(int *x, int *y, int *dir, int *bx, int *by, int lr)
+static int one_step(int *x, int *y, int *dir, int *bx, int *by, int lr)
 {
     int i, di = -1;
     int k, nd, bd, nx, ny;
@@ -413,17 +362,69 @@ int one_step(int *x, int *y, int *dir, int *bx, int *by, int lr)
 
     return 0;
 }
+
+/**
+ * @brief 从 (bx,by) 出发，找朝 (tx,ty) 方向最合适的白点。
+ * 斜方向乘 707/1000 归一化，避免直方向占便宜。
+ */
+static int white_toward(int bx, int by, int tx, int ty, int *wx, int *wy)
+{
+    int k, best = -1, best_score = -1;
+    int vx = tx - bx;
+    int vy = ty - by;
+
+    for (k = 0; k < 8; k++) {
+        int nx = bx + DIR8[k][0];
+        int ny = by + DIR8[k][1];
+        int dot, score;
+
+        if (!is_white(nx, ny)) {
+            continue;
+        }
+        dot = vx * DIR8[k][0] + vy * DIR8[k][1];
+        score = (k & 1) ? (dot * 707) : (dot * 1000);
+        if (score > best_score) {
+            best_score = score;
+            best = k;
+        }
+    }
+
+    if (best < 0 || best_score <= 0) {
+        return 0;
+    }
+    *wx = bx + DIR8[best][0];
+    *wy = by + DIR8[best][1];
+    return 1;
+}
+
+/**
+ * @brief 检查起点两侧是否都能迈出第一步（补线重寻前的可行性判断）。
+ */
+static int forward_ready(void)
+{
+    int lxs, lys, rxs, rys;
+
+    if (lx < 0 || ly < 0 || rx < 0 || ry < 0) {
+        return 0;
+    }
+    if (!white_toward(lx, ly, rx, ry, &lxs, &lys)) {
+        return 0;
+    }
+    if (!white_toward(rx, ry, lx, ly, &rxs, &rys)) {
+        return 0;
+    }
+    if (lxs == rxs && lys == rys) {
+        return 0;
+    }
+    return 1;
+}
+
 /**
  * @brief 从底部起点同时跟踪白线的左右两条边。
- *
- * 起点由 find_start 给出：lx/rx 是白线外侧的黑点。
- * 左边界从 (lx+1,ly) 出发、以 (lx,ly) 为回溯点；
- * 右边界从 (rx-1,ry) 出发、以 (rx,ry) 为回溯点。
  * 两边各自走到图像边界、回到起点或互相交叉为止。
- *
- * @return 1 = 两边都正常结束（到边界/闭合/相遇）；0 = 起点无效或中途卡住
+ * @param[in] ld,rd 左/右第一条边的方向初值（参考实现通常传 6=北）。
  */
-int forward(void)
+static int forward(int ld, int rd)
 {
     int lxs, lys, lxb, lyb, ldir;
     int rxs, rys, rxb, ryb, rdir;
@@ -435,29 +436,23 @@ int forward(void)
 
     reset_points();
 
-    if (lx < 0 || ly < 0 || rx < 0 || ry < 0) {
+    if (!white_toward(lx, ly, rx, ry, &lxs, &lys)) {
+        return 0;
+    }
+    if (!white_toward(rx, ry, lx, ly, &rxs, &rys)) {
+        return 0;
+    }
+    if (lxs == rxs && lys == rys) {
         return 0;
     }
 
-    /* 白点 + 外侧黑点（回溯点） */
-    lxs = lx + 1;  lys = ly;  lxb = lx;  lyb = ly;
-    rxs = rx - 1;  rys = ry;  rxb = rx;  ryb = ry;
-
-    if (lxs < 0 || lxs >= SCUT_IMAGE_W || lys >= SCUT_IMAGE_H ||
-        rxs < 0 || rxs >= SCUT_IMAGE_W || rys >= SCUT_IMAGE_H) {
-        return 0;
-    }
-    if (!is_white(lxs, lys) || !is_white(rxs, rys)) {
-        return 0;
-    }
-    if (rxs <= lxs) {
-        return 0;
-    }
+    lxb = lx;  lyb = ly;
+    rxb = rx;  ryb = ry;
 
     lstart_x = lxs; lstart_y = lys;
     rstart_x = rxs; rstart_y = rys;
-    ldir = 6;                       /* 初始朝北（DIR8[6]） */
-    rdir = 6;
+    ldir = ld;
+    rdir = rd;
 
     put_info(lxs, lys, ldir, 0);
     put_info(rxs, rys, rdir, 1);
@@ -469,7 +464,8 @@ int forward(void)
                 lfail = 1;
             } else {
                 put_info(lxs, lys, ldir, 0);
-                if (lys <= 0 || lxs <= 0 || lxs >= SCUT_IMAGE_W - 1) {
+                if (lys <= 0 || lys >= SCUT_IMAGE_H - 1 ||
+                    lxs <= 0 || lxs >= SCUT_IMAGE_W - 1) {
                     ldone = 1;          /* 到达图像边界，正常结束 */
                 } else if (lxs == lstart_x && lys == lstart_y) {
                     ldone = 1;          /* 闭合成环 */
@@ -483,7 +479,8 @@ int forward(void)
                 rfail = 1;
             } else {
                 put_info(rxs, rys, rdir, 1);
-                if (rys <= 0 || rxs <= 0 || rxs >= SCUT_IMAGE_W - 1) {
+                if (rys <= 0 || rys >= SCUT_IMAGE_H - 1 ||
+                    rxs <= 0 || rxs >= SCUT_IMAGE_W - 1) {
                     rdone = 1;
                 } else if (rxs == rstart_x && rys == rstart_y) {
                     rdone = 1;
@@ -493,8 +490,9 @@ int forward(void)
 
         step++;
 
-        /* 两条边交叉，说明线已经走到头/走丢，停止 */
-        if (!ldone && !rdone && lxs >= rxs) {
+        /* 两条边相遇，说明线已经走到头/走丢，停止 */
+        if (!ldone && !rdone &&
+            myabs(lxs - rxs) <= 1 && myabs(lys - rys) <= 1) {
             met = 1;
             ldone = rdone = 1;
         }
@@ -512,101 +510,140 @@ int forward(void)
     return 1;
 }
 
-/**
- * @brief 预瞄点的寻找
- * @param[in]  distance 寻找的预瞄点的距离，尽量大于两倍的路宽
- * @param[out] near_mid 近段中点（预瞄距离 1/4 处），可传 0 不要
- */
-static int X1 = -1,Y1 = -1,X2 = -1,Y2 = -1;
+/* ---------------- 预瞄点 ---------------- */
 
-void pred_points(int distance, TeamPixel *near_mid)
+/**
+ * @brief 沿 final_line 找预瞄点。
+ * @param[in]  distance 预瞄距离（像素，欧氏距离）
+ * @param[out] near_mid 近段补采点（1/4 处），可传 0 不要
+ * @note 与参考实现一致：从 (W/2, H-3) 起按欧氏距离找第一个够远的点，
+ *       X1/Y1 取该点一半处，X2/Y2 取该点。近段补采点沿用旧版 1/4 处，
+ *       让电控近距离曲率只受近段影响。
+ */
+static void pred_points(int distance, TeamPixel *near_mid)
 {
-    if (final_statics <= 0) 
-    {
+    int distance2;
+    int mid_x = SCUT_IMAGE_W / 2;
+    int mid_y = SCUT_IMAGE_H - 3;
+    int dx, dy, dist;
+    int is_have = 0, index = -1;
+
+    if (final_statics <= 0) {
         X1 = Y1 = X2 = Y2 = -1;
         if (near_mid != 0) {
             *near_mid = (TeamPixel){-1, -1};
         }
         return;
-    }   
-    
-    int mid_x = SCUT_IMAGE_W/2;
-    int mid_y = SCUT_IMAGE_H-3;
-    int dx,dy,dist;
-    int is_have = 0,index = -1;
-    for(int i = 0;i<final_statics;i++)
-    {
+    }
+
+    if (distance < 0) {
+        distance = 0;
+    }
+    if (distance > 400) {
+        distance = 400;
+    }
+    distance2 = distance * distance;
+
+    for (int i = 0; i < final_statics; i++) {
         dx = final_line[i][0] - mid_x;
         dy = final_line[i][1] - mid_y;
-        dist = myabs(dx)+myabs(dy);
-        if(dist>=distance)
-        {
+        dist = dx * dx + dy * dy;
+        if (dist >= distance2) {
             is_have = 1;
             index = i;
             break;
         }
     }
-    if(is_have == 0)
-    {
+    if (is_have == 0) {
         index = final_statics - 1;
     }
+
     /* 近段只取预瞄距离 1/4 处的点，转弯时远端折点不会影响近处前馈 */
     if (near_mid != 0) {
-        *near_mid = (TeamPixel){final_line[index/4][0], final_line[index/4][1]};
+        *near_mid = (TeamPixel){final_line[index / 4][0], final_line[index / 4][1]};
     }
-    X1 = final_line[index/2][0];
-    Y1 = final_line[index/2][1];
+    X1 = final_line[index / 2][0];
+    Y1 = final_line[index / 2][1];
     X2 = final_line[index][0];
     Y2 = final_line[index][1];
-    // dx = target_mid_line[index][0] - mid_x;
-    // dy = target_mid_line[index][1] = mid_y;
-    // angle = (float)(atan2(dx,dy+theta)*180.0/3.1415926535); // 防止报错
-    // target_lr = dx >= 0 ? 1 : 0; 
 }
 
-static int LR = 0;
-static int out_y_lr = 0;
-// static int bottom = -1;                 /* 十字路口底边 y，越大越靠下 */
-// static int top    = -1;                 /* 十字路口顶边 y，越小越靠上 */
-// static int cx     = -1;                 /* Y/环岛分叉点 x */
-// static int cy     = -1;                 /* Y/环岛分叉点 y */
-// static int elem_lr = 0;                 /* 0=左, 1=右 */
-// static int elem_lr_manual = 0;          /* Y型人工给定：0=左Y, 1=右Y（只改这个） */
+static void get_ppoints(const TeamPixel *near_mid)
+{
+    px1 = first_point_x;
+    px2 = X1;
+    px3 = X2;
+    py1 = first_point_y;
+    py2 = Y1;
+    py3 = Y2;
+    if (near_mid != 0) {
+        pred_near_x = near_mid->x;
+        pred_near_y = near_mid->y;
+    }
+}
 
-// static void reset_info(void)
-// {
-//     bottom = -1;                 /* 十字路口底边 y，越大越靠下 */
-//     top    = -1;                 /* 十字路口顶边 y，越小越靠上 */
-//     cx     = -1;                 /* Y/环岛分叉点 x */
-//     cy     = -1;                 /* Y/环岛分叉点 y */
-// }
+static void set_ppoints(TeamPixel *near_mid)
+{
+    first_point_x = px1;
+    X1 = px2;
+    X2 = px3;
+    first_point_y = py1;
+    Y1 = py2;
+    Y2 = py3;
+    if (near_mid != 0) {
+        *near_mid = (TeamPixel){pred_near_x, pred_near_y};
+    }
+}
 
-#define LINE_SEG_STEP   10      /* 每段包含的巡线点数，按需要改 */
-/* 最坏情况：MAX_STEP 个点、每 LINE_SEG_STEP 点一段。以前写死 256 段，
- * 但实际最多只有 93 段，多出来的 163*4 字节白占 SRAM。 */
-#define LINE_SEG_MAX    ((MAX_STEP + LINE_SEG_STEP - 1) / LINE_SEG_STEP)
+static void reset_XY(void)
+{
+    first_point_x = -1;
+    X1 = -1;
+    X2 = -1;
+    first_point_y = -1;
+    Y1 = -1;
+    Y2 = -1;
+    pred_near_x = -1;
+    pred_near_y = -1;
+}
 
-int8_t l_seg_dir[LINE_SEG_MAX];    /* 左折线每一段的方向 0..7，-1=无效 */
-int8_t r_seg_dir[LINE_SEG_MAX];    /* 右折线每一段的方向 0..7，-1=无效 */
-int l_seg_statics = 0;          /* 左折线实际分出来的段数 */
-int r_seg_statics = 0;          /* 右折线实际分出来的段数 */
+static void clear_last_line(void)
+{
+    px1 = px2 = px3 = py1 = py2 = py3 = -1;
+    pred_near_x = pred_near_y = -1;
+}
 
-/* 实际用的"每段点数"，由 get_line_seg_dir 更新。
- * 后面要把段号换算成巡线点号（段号 × 每段点数）时用它，别再写死 LINE_SEG_STEP。 */
-int g_seg_step = LINE_SEG_STEP;
+/* 本帧没重新寻到线：沿用上一帧的点；返回 0 表示还没有任何可沿用的结果。 */
+static int reuse_last_line(TeamPixel *near_mid)
+{
+    if (px1 < 0) {
+        return 0;
+    }
+    is_have_line = 0;
+    set_ppoints(near_mid);
+    return 1;
+}
+
+/* ---------------- 段方向 ---------------- */
+
+#define LINE_SEG_STEP 10
+/* 最坏情况：MAX_STEP 个点、每 LINE_SEG_STEP 点一段。 */
+#define LINE_SEG_MAX ((MAX_STEP + LINE_SEG_STEP - 1) / LINE_SEG_STEP)
+
+static int8_t l_seg_dir[LINE_SEG_MAX];
+static int8_t r_seg_dir[LINE_SEG_MAX];
+static int l_seg_statics = 0;
+static int r_seg_statics = 0;
+
+static int g_seg_step = LINE_SEG_STEP;
 
 /**
- * @brief 把一个方向向量量化到 8 个方向之一。
- * @param[in] vx,vy 合向量（屏幕坐标：x 向 E，y 向 S）
- * @return 0=E 1=SE 2=S 3=SW 4=W 5=NW 6=N 7=NE；向量为零（方向无定义）时返回 -1
- * @note  以 22.5° 为分界取 8 个方向里投影最大的那个（严格 8 等分，各 45°）。
- *        斜方向的单位向量 DIR8[1]=(1,1) 的模是 √2，所以乘 707/1000 ≈ 1/√2
- *        归一化后再比较，8 个方向的权重才一致；全程整数运算，不用浮点和 atan2。
+ * @brief 把方向向量量化到 8 个方向之一（整数运算，不用 atan2）。
  */
-int dir8_of_vector(int vx, int vy)
+static int dir8_of_vector(int vx, int vy)
 {
-    int  i;
-    int  best = -1;
+    int i;
+    int best = -1;
     long best_score = 0;
 
     if (vx == 0 && vy == 0) {
@@ -615,7 +652,7 @@ int dir8_of_vector(int vx, int vy)
 
     for (i = 0; i < 8; i++) {
         long dot = (long)vx * DIR8[i][0] + (long)vy * DIR8[i][1];
-        long score = (i & 1) ? (dot * 707) : (dot * 1000);   /* 奇数下标是斜方向 */
+        long score = (i & 1) ? (dot * 707) : (dot * 1000);
         if (score > best_score) {
             best_score = score;
             best = i;
@@ -625,18 +662,9 @@ int dir8_of_vector(int vx, int vy)
 }
 
 /**
- * @brief 把一段折线按每 seg_step 个点切开，求每一段的方向（8 等分）。
- * @param[in]  dirs     逐步走向数组（l_points_dir / r_points_dir）
- * @param[in]  n        有效点数（l_statics / r_statics）
- * @param[in]  seg_step 每段多少个点，<= 0 时用 LINE_SEG_STEP
- * @param[out] out      段方向结果，out[0] 是最下面（最先走到）的一段
- * @param[in]  out_max  out 的容量，防止越界
- * @return 分出来的段数；0 = 没有点
- * @note   末尾不满 seg_step 的一段也算一段（剩下几个点就用几个点）；
- *         连续 -1 的段记为 -1，这样 out 的下标始终等于段号，
- *         不会因为某段没数据而错位。
+ * @brief 按每 seg_step 个点切段，求每一段的合成方向。
  */
-int line_seg_dir(const int8_t *dirs, int n, int seg_step, int8_t *out, int out_max)
+static int line_seg_dir(const int8_t *dirs, int n, int seg_step, int8_t *out, int out_max)
 {
     int seg = 0;
     int start, end, i;
@@ -646,7 +674,7 @@ int line_seg_dir(const int8_t *dirs, int n, int seg_step, int8_t *out, int out_m
         return 0;
     }
     if (n > MAX_STEP) {
-        n = MAX_STEP;               /* 防止调用方传大了越界 */
+        n = MAX_STEP;
     }
     if (seg_step <= 0) {
         seg_step = LINE_SEG_STEP;
@@ -655,7 +683,7 @@ int line_seg_dir(const int8_t *dirs, int n, int seg_step, int8_t *out, int out_m
     for (start = 0; start < n && seg < out_max; start += seg_step) {
         end = start + seg_step;
         if (end > n) {
-            end = n;                /* 末尾不满一段，按剩下的点算 */
+            end = n;
         }
 
         vx = 0;
@@ -664,36 +692,26 @@ int line_seg_dir(const int8_t *dirs, int n, int seg_step, int8_t *out, int out_m
         for (i = start; i < end; i++) {
             int d = dirs[i];
             if (d < 0 || d > 7) {
-                continue;           /* 未填/非法：这一步没有方向信息 */
+                continue;
             }
             vx += DIR8[d][0];
             vy += DIR8[d][1];
             cnt++;
         }
 
-        out[seg] = (cnt > 0) ? dir8_of_vector(vx, vy) : -1;
+        out[seg] = (cnt > 0) ? (int8_t)dir8_of_vector(vx, vy) : (int8_t)-1;
         seg++;
     }
 
     return seg;
 }
 
-/**
- * @brief 求左右边线每一段的方向，分别存进 l_seg_dir[] / r_seg_dir[]。
- * @param[in] seg_step 每段多少个点，<= 0 时用 LINE_SEG_STEP
- * @return 左右两边里段数较少的那个（方便按下标成对使用）
- * @note  每帧巡线之后调用一次即可（camera_process 里 forward() /
- *        getmin_statics() 之后加一句 get_line_seg_dir(0); ）。
- *        实际段数分别在 l_seg_statics / r_seg_statics 里；两条线点数
- *        常常不一样，所以可能一边比另一边多出几段。
- *        想固定分成 N 段：传 l_statics / N 就行（如 get_line_seg_dir(l_statics/5)）。
- */
-int get_line_seg_dir(int seg_step)
+static int get_line_seg_dir(int seg_step)
 {
     if (seg_step <= 0) {
-        seg_step = LINE_SEG_STEP;   /* 和 line_seg_dir 里的默认值保持一致 */
+        seg_step = LINE_SEG_STEP;
     }
-    g_seg_step = seg_step;          /* 记下实际段长，段号↔点号换算要用 */
+    g_seg_step = seg_step;
 
     l_seg_statics = line_seg_dir(l_points_dir, l_statics, seg_step,
                                  l_seg_dir, LINE_SEG_MAX);
@@ -703,242 +721,44 @@ int get_line_seg_dir(int seg_step)
     return mymin(l_seg_statics, r_seg_statics);
 }
 
-/* ============= 段方向滤波（众数 + 去掉没连续出现两次的值） =============
- * l_seg_dir[] / r_seg_dir[] 是每段的方向，段与段之间难免有跳变（弯道边界
- * 抖动、某段点太少等）。这里做两步滤波，结果放进 l_seg_dir_filt[] /
- * r_seg_dir_filt[]，数组长度和段数都不变，段号仍然一一对应：
- *   1) 众数滤波：以该段为中心取 LINE_FILT_WIN 个段，统计有效方向出现次数，
- *      取次数最多的那个；票数并列时保留原来的值，避免方向来回跳；
- *   2) 去掉孤立值：某段方向和前后都不一样（没连续出现两次）就认为不可信，
- *      用前一个保留的方向补上（开头没有前值时参考后一个有效值），
- *      这样不会留下空洞。
- * -1（该段没数据）不参与投票，也不会被当成方向补出去。
- */
+/* ---------------- 段方向压缩与折点 ---------------- */
 
-#define LINE_FILT_WIN   5               /* 众数滤波窗口，取奇数：3 轻、5 中、7 重 */
-#define LINE_FILT_MAX   LINE_SEG_MAX    /* 滤波后的数组大小（和段数组一样大） */
+#define LINE_COMPACT_N 10
 
-int8_t l_seg_dir_filt[LINE_FILT_MAX];   /* 左折线滤波后的段方向 0..7，-1=无效 */
-int8_t r_seg_dir_filt[LINE_FILT_MAX];   /* 右折线滤波后的段方向 0..7，-1=无效 */
-int l_seg_filt_statics = 0;             /* 左折线滤波后的段数 */
-int r_seg_filt_statics = 0;             /* 右折线滤波后的段数 */
+static int8_t l_seg_dir_pack[LINE_SEG_MAX];
+static int8_t r_seg_dir_pack[LINE_SEG_MAX];
+static int l_seg_pack_statics = 0;
+static int r_seg_pack_statics = 0;
 
-static int8_t s_seg_filt_tmp[LINE_FILT_MAX];   /* 两步滤波的中间结果 */
+static int8_t l_seg_pack_start[LINE_SEG_MAX];
+static int8_t r_seg_pack_start[LINE_SEG_MAX];
 
-/**
- * @brief 众数滤波：逐段取窗口内出现次数最多的方向。
- * @param[in]  src,dst    输入/输出段方向数组
- * @param[in]  n          输入段数
- * @param[in]  dst_max    dst 的容量
- * @param[in]  win        窗口长度，<= 0 时用 LINE_FILT_WIN（奇数）
- * @return 输出段数（= n，滤波不改变段数）
- * @note   窗口边缘自动截断；整个窗口都没有有效方向时输出 -1；
- *         票数并列时保留 src[i] 本身，防止方向在 6/7 之间来回跳。
- */
-int dir_mode_filter(const int8_t *src, int n, int8_t *dst, int dst_max, int win)
+static int l_first_bend_x = -1;
+static int l_first_bend_y = -1;
+static int r_first_bend_x = -1;
+static int r_first_bend_y = -1;
+
+static void reset_first_bends(void)
 {
-    int i, d, j;
-    int half, lo, hi;
-    int vote[8];
-    int best, best_cnt;
-
-    if (src == 0 || dst == 0 || dst_max <= 0 || n <= 0) {
-        return 0;
-    }
-    if (n > LINE_SEG_MAX) {
-        n = LINE_SEG_MAX;
-    }
-    if (n > dst_max) {
-        n = dst_max;
-    }
-    if (win <= 0) {
-        win = LINE_FILT_WIN;
-    }
-    half = win / 2;
-    if (half < 1) {
-        half = 1;               /* 至少和左右邻段比一比，否则等于没滤波 */
-    }
-
-    for (i = 0; i < n; i++) {
-        lo = i - half;
-        hi = i + half;
-        if (lo < 0) {
-            lo = 0;
-        }
-        if (hi > n - 1) {
-            hi = n - 1;
-        }
-
-        for (d = 0; d < 8; d++) {
-            vote[d] = 0;
-        }
-        for (j = lo; j <= hi; j++) {
-            int v = src[j];
-            if (v >= 0 && v < 8) {
-                vote[v]++;
-            }
-        }
-
-        best = -1;
-        best_cnt = 0;
-        for (d = 0; d < 8; d++) {
-            if (vote[d] > best_cnt) {
-                best_cnt = vote[d];
-                best = d;
-            }
-        }
-        if (best_cnt <= 0) {
-            dst[i] = -1;        /* 整个窗口都没有有效方向 */
-            continue;
-        }
-        if (src[i] >= 0 && src[i] < 8 && vote[src[i]] == best_cnt) {
-            best = src[i];      /* 并列：保留原值 */
-        }
-        dst[i] = best;
-    }
-
-    return n;
+    l_first_bend_x = -1;
+    l_first_bend_y = -1;
+    r_first_bend_x = -1;
+    r_first_bend_y = -1;
 }
 
 /**
- * @brief 去掉"没有连续出现两次"的孤立值。
- * @param[in]  src,dst  输入/输出段方向数组
- * @param[in]  n        输入段数
- * @param[in]  dst_max  dst 的容量
- * @return 输出段数（= n，段号不变）
- * @note   某段和相邻段（前或后）至少有一边相同才保留；否则用前一个保留的
- *         方向补上；开头没有前值时用后一个有效值；全程没有可参考的值则为 -1。
- *         这样滤波后既没有孤立跳变，也不会出现需要再处理的空洞。
+ * @brief 按 run 压缩段方向数组：只处理最下面的 LINE_COMPACT_N 段，
+ *        删掉长度不足 min_run 的 run，连续相同方向合并成一个。
  */
-int dir_drop_unrepeated(const int8_t *src, int n, int8_t *dst, int dst_max)
-{
-    int i, k, prev, v;
-
-    if (src == 0 || dst == 0 || dst_max <= 0 || n <= 0) {
-        return 0;
-    }
-    if (n > LINE_SEG_MAX) {
-        n = LINE_SEG_MAX;
-    }
-    if (n > dst_max) {
-        n = dst_max;
-    }
-
-    prev = -1;                  /* 上一个保留下来（有连续重复）的方向 */
-    for (i = 0; i < n; i++) {
-        v = src[i];
-        if (v < 0 || v > 7) {
-            dst[i] = -1;        /* 本来就没数据，保持 -1 */
-            continue;
-        }
-        if ((i > 0 && src[i - 1] == v) || (i + 1 < n && src[i + 1] == v)) {
-            dst[i] = v;         /* 前后至少有一边相同：确实连着出现，保留 */
-            prev = v;
-            continue;
-        }
-        /* 孤立值（前后都不同）：用前一个保留值补，段号不变 */
-        if (prev >= 0) {
-            dst[i] = prev;
-        } else {
-            k = i + 1;          /* 开头没有前值：参考后一个有效方向 */
-            while (k < n && (src[k] < 0 || src[k] > 7)) {
-                k++;
-            }
-            dst[i] = (k < n) ? src[k] : -1;
-            if (dst[i] >= 0) {
-                prev = dst[i];
-            }
-        }
-    }
-
-    return n;
-}
-
-/**
- * @brief 对一段段方向数组做两步滤波：先众数，再去孤立值。
- * @param[in]  src,dst  输入/输出段方向数组
- * @param[in]  n        输入段数
- * @param[in]  dst_max  dst 的容量
- * @param[in]  win      众数窗口，<= 0 时用 LINE_FILT_WIN
- * @return 输出段数（= n）
- */
-int line_seg_filter(const int8_t *src, int n, int8_t *dst, int dst_max, int win)
-{
-    int m;
-
-    m = dir_mode_filter(src, n, s_seg_filt_tmp, LINE_FILT_MAX, win);
-    return dir_drop_unrepeated(s_seg_filt_tmp, m, dst, dst_max);
-}
-
-/**
- * @brief 对左右边线的段方向数组滤波，结果存进 l_seg_dir_filt[] / r_seg_dir_filt[]。
- * @param[in] win 众数窗口，<= 0 时用 LINE_FILT_WIN
- * @return 左右两边滤波后段数较少的那个
- * @note  调用顺序：先 get_line_seg_dir(0) 求出 l_seg_dir/r_seg_dir，
- *        再调 get_line_seg_dir_filt(0)（或直接调 get_line_seg_dir_filt(0)，
- *        它会用上一次的段数组）。滤波后的段数在 l_seg_filt_statics /
- *        r_seg_filt_statics 里，和滤波前一样，段号一一对应。
- */
-int get_line_seg_dir_filt(int win)
-{
-    l_seg_filt_statics = line_seg_filter(l_seg_dir, l_seg_statics,
-                                         l_seg_dir_filt, LINE_FILT_MAX, win);
-    r_seg_filt_statics = line_seg_filter(r_seg_dir, r_seg_statics,
-                                         r_seg_dir_filt, LINE_FILT_MAX, win);
-
-    return mymin(l_seg_filt_statics, r_seg_filt_statics);
-}
-
-/* ============ 段方向压缩（删短 run + 连续相同的合并成一个） ============
- * 滤波版（l_seg_dir_filt）是用前值补、长度不变；压缩版是"真删再合并"：
- * 把连续相同的方向看成一个 run，只有长度 >= min_run 的 run 才认为可信，
- * 短于 min_run 的（只出现一次的孤立方向、以及整段没数据的 -1 run）直接删掉；
- * 剩下的按原顺序压紧，并且连续相同的方向只留一个（跨过被删掉的 run 之后
- * 方向相同的也合并）。所以 l_seg_dir_pack 里相邻两个值一定不同，
- * 段数也一定比原来少，段号不再和原来的段对应。
- * 压缩结果之后的槽位统一填 -1（0 是真正的 E 方向，不能拿 0 当空槽）。
- */
-
-#define LINE_COMPACT_N  10      /* 压缩只处理前多少段（最下面、离车最近的那几段） */
-
-int8_t l_seg_dir_pack[LINE_SEG_MAX];    /* 左折线压缩后的段方向 0..7，空槽为 -1 */
-int8_t r_seg_dir_pack[LINE_SEG_MAX];    /* 右折线压缩后的段方向 0..7，空槽为 -1 */
-int l_seg_pack_statics = 0;             /* 左折线压缩后的段数 */
-int r_seg_pack_statics = 0;             /* 右折线压缩后的段数 */
-
-int8_t l_seg_pack_start[LINE_SEG_MAX];  /* 压缩后每一项对应的原始段号（第几段） */
-int8_t r_seg_pack_start[LINE_SEG_MAX];
-
-/* 压缩后第一个折点的纵坐标（图像坐标 y，越大越靠下）；-1 = 没有折点 */
-int l_first_bend_y = -1;
-int r_first_bend_y = -1;
-
-/**
- * @brief 按 run 压缩段方向数组：只处理最下面（最先走到）的前
- *        LINE_COMPACT_N 段，删掉长度不足 min_run 的 run，连续相同的
- *        方向合并成一个值；压缩结果之后的槽位全部置 -1。
- * @param[in]  src      输入段方向数组
- * @param[in]  n        输入段数
- * @param[out] dst      压缩结果（相邻元素一定不同），未用到的槽位填 -1
- * @param[in]  dst_max  dst 容量，写满就停
- * @param[in]  min_run  一个方向至少要连续出现几段才保留，<= 0 时用 2
- * @param[out] starts   每一项对应的原始段号（可传 0 不要），未用槽位填 -1
- * @return 压缩后的段数；0 = 全被删掉或参数无效（此时 dst 全 -1）
- * @note   只看前 LINE_COMPACT_N 段：巡线是从下往上走的，最下面几段离车最近、
- *         最可信；更上面的段不参与压缩（dst 里对应位置就是 -1）。
- *         先删短 run（含 -1 的 run），再把相邻相同的方向合并成一个，
- *         所以 dst 里不会出现两个连续相同的值；段号不再和原来对应。
- *         参数都做了保护：空指针/非正数安全返回 0。
- */
-int line_seg_compact(const int8_t *src, int n, int8_t *dst, int dst_max,
-                     int min_run, int8_t *starts)
+static int line_seg_compact(const int8_t *src, int n, int8_t *dst, int dst_max,
+                            int min_run, int8_t *starts)
 {
     int i, k, run_len, out;
 
     if (dst == 0 || dst_max <= 0) {
         return 0;
     }
-    /* 未用到的槽位先全部填 -1，避免残留上一帧的结果 */
+
     for (k = 0; k < dst_max; k++) {
         dst[k] = -1;
         if (starts != 0) {
@@ -952,28 +772,25 @@ int line_seg_compact(const int8_t *src, int n, int8_t *dst, int dst_max,
         n = LINE_SEG_MAX;
     }
     if (n > LINE_COMPACT_N) {
-        n = LINE_COMPACT_N;     /* 只压缩最下面（最先走到）的 LINE_COMPACT_N 段 */
+        n = LINE_COMPACT_N;
     }
     if (min_run < 1) {
-        min_run = 2;            /* 默认：必须连续出现两次以上才算可信 */
+        min_run = 2;
     }
 
     out = 0;
     i = 0;
     while (i < n && out < dst_max) {
-        /* 找出和 src[i] 相同的一整段 run */
         run_len = 0;
         while (i + run_len < n && src[i + run_len] == src[i]) {
             run_len++;
         }
 
-        /* 只保留够长的有效 run；和上一个结果相同就不再写，
-         * 这样跨过被删掉的短 run / -1 run 之后相同的方向也会合并 */
         if (src[i] >= 0 && src[i] <= 7 && run_len >= min_run &&
             (out == 0 || dst[out - 1] != src[i])) {
             dst[out] = src[i];
             if (starts != 0) {
-                starts[out] = i;    /* 这一项的方向是从第 i 段开始的 */
+                starts[out] = (int8_t)i;
             }
             out++;
         }
@@ -984,45 +801,33 @@ int line_seg_compact(const int8_t *src, int n, int8_t *dst, int dst_max,
 }
 
 /**
- * @brief 求压缩结果里"第一个折点"的纵坐标。
- * @param[in] pts    原折线的点数组（l_points / r_points）
- * @param[in] pt_cnt 原折线点数（l_statics / r_statics）
- * @param[in] starts 压缩结果的原始段号数组（l_seg_pack_start / r_seg_pack_start）
- * @param[in] cnt    压缩后的段数（l_seg_pack_statics / r_seg_pack_statics）
- * @return 折点的图像坐标 y（越大越靠下）；-1 = 不足两段方向（没有折点）
- * @note  折点就是第一段方向变成第二段方向的那个点，即 starts[1] 对应原始段的
- *        起点；段号 × g_seg_step 就得到它在原折线点列里的下标。
+ * @brief 求压缩结果里"第一个折点"的坐标。
+ *        折点就是第一段方向变成第二段方向的那个点。
  */
-int first_bend_y(const uint8_t (*pts)[2], int pt_cnt, const int8_t *starts, int cnt)
+static int first_bend_xy(const uint8_t (*pts)[2], int pt_cnt, const int8_t *starts, int cnt,
+                         int *out_x, int *out_y)
 {
     int seg, pt;
 
+    if (out_x != 0) { *out_x = -1; }
+    if (out_y != 0) { *out_y = -1; }
+
     if (pts == 0 || starts == 0 || cnt < 2) {
-        return -1;                  /* 只有一种方向，没有折点 */
+        return 0;
     }
 
     seg = starts[1];
     pt = seg * g_seg_step;
     if (seg < 0 || pt < 0 || pt >= pt_cnt) {
-        return -1;                  /* 段号/点号越界（数据不一致） */
+        return 0;
     }
 
-    return pts[pt][1];
+    if (out_x != 0) { *out_x = pts[pt][0]; }
+    if (out_y != 0) { *out_y = pts[pt][1]; }
+    return 1;
 }
 
-/**
- * @brief 对左右边线的段方向数组压缩并合并相同方向，
- *        结果存进 l_seg_dir_pack[] / r_seg_dir_pack[]，同时算出
- *        压缩后第一个折点的纵坐标 l_first_bend_y / r_first_bend_y。
- * @param[in] min_run 一个方向至少连续出现几段才保留，<= 0 时用 2
- * @return 左右两边压缩后段数较少的那个
- * @note  先 get_line_seg_dir(0) 求出段方向，再调这个函数。
- *        压缩只处理前 LINE_COMPACT_N 段，压缩结果之后的槽位都是 -1。
- *        想压缩"众数滤波后"的数组，直接调
- *        line_seg_compact(l_seg_dir_filt, l_seg_filt_statics,
- *                         dst, LINE_SEG_MAX, min_run, starts) 即可。
- */
-int get_line_seg_dir_compact(int min_run)
+static int get_line_seg_dir_compact(int min_run)
 {
     l_seg_pack_statics = line_seg_compact(l_seg_dir, l_seg_statics,
                                           l_seg_dir_pack, LINE_SEG_MAX,
@@ -1031,418 +836,36 @@ int get_line_seg_dir_compact(int min_run)
                                           r_seg_dir_pack, LINE_SEG_MAX,
                                           min_run, r_seg_pack_start);
 
-    /* 第一段方向变成第二段方向的位置，就是压缩后的第一个折点 */
-    l_first_bend_y = first_bend_y(l_points, l_statics,
-                                  l_seg_pack_start, l_seg_pack_statics);
-    r_first_bend_y = first_bend_y(r_points, r_statics,
-                                  r_seg_pack_start, r_seg_pack_statics);
+    first_bend_xy(l_points, l_statics, l_seg_pack_start, l_seg_pack_statics,
+                  &l_first_bend_x, &l_first_bend_y);
+    first_bend_xy(r_points, r_statics, r_seg_pack_start, r_seg_pack_statics,
+                  &r_first_bend_x, &r_first_bend_y);
 
     return mymin(l_seg_pack_statics, r_seg_pack_statics);
 }
 
+/* ---------------- 补连续中线 ---------------- */
+
+static void reset_target_line(void)
+{
+    for (int i = 0; i < LINE_LENGTH; i++) {
+        target_mid_line[i][0] = -1;
+        target_mid_line[i][1] = -1;
+    }
+    target_statics = 0;
+}
 
 /**
- * restate 0:正常的线 1:十字路口 2: Y型 3: 环岛入口 4:环岛出口
- * reflag  0:正常的线 1:识别到路口 2:识别到Y 3
-*/
-int l1=-1,r1=-1,l2=-1,r2=-1;
-int restate =0,reflag = 0;
-
-void reset_restate(void)
-{
-    restate = 0;reflag = 0;
-}
-
-/* 8 邻域方向回退 k 格。C 里负数取模结果仍为负（(0-2)%8 == -2），
- * 直接写 (d - k) % 8 既匹配不到 0..7，还可能和 -1 哨兵相等造成误判，
- * 所以先补 8 再取模。 */
-static int dir_prev(int d, int k)
-{
-    return (d + 8 - k) % 8;
-}
-
-void analyze_dir(void)
-{
-
-    if(restate ==  0)
-    {
-        /* 压缩后没有有效段（l1/r1 为 -1）时不做元素判断，避免哨兵参与方向比较 */
-        if(l1 < 0 || r1 < 0)
-        {
-            restate = 0;reflag = 0;return;
-        }
-        // 这个基于车得正
-        if(l1 == r1 && ((r2 == dir_prev(r1,2) && l2 == dir_prev(l1,2)) || (r2 == (r1+2)%8 && l2 == (l1+2)%8)))
-        {restate = 6;reflag = 6;return;}
-        if(l1 == r1 && l2 == dir_prev(l1,2) && r2 == (r1 + 2)%8)
-        {restate = 1;reflag = 1;return;}
-        if(l1 == r1 && l2 == dir_prev(l1,1) && r2 == (r1 + 1)%8)
-        {restate = 2;reflag = 2;return ;}
-        if(l1 == r1 && (l2 == dir_prev(l1,3) || l2 == dir_prev(l1,4)) && r2 == -1)
-        {
-            // 给一个方向的控制
-            LR = 0;
-            restate = 3;reflag = 3;return;
-        }
-        if(l1 == r1 && (r2 == (r1+3)%8 || r2 == (r1+4)%8) && l2 == -1)
-        {
-            // 给一个方向的控制
-            LR = 1;
-            restate = 3;reflag = 3;return;
-        }
-        if(l1 == r1 && (l2 == dir_prev(l1,3) || l2 == dir_prev(l1,4)) && (r2 == (r1+1)%8 || r2 == (r1+2)%8 ) )
-        {
-            // 给一个方向的控制
-            LR = 1;
-            restate = 4;reflag = 4;return;
-        }
-        if(l1 == r1 && (r2 == (r1+3)%8 || r2 == (r1+4)%8)&& (l2 == dir_prev(l1,1) || l2 == dir_prev(l1,2) ))
-        {
-            // 给一个方向的控制
-            LR = 0;
-            restate = 4;reflag = 4;return;
-        }
-        if(l1 == r1 && l2 == dir_prev(l1,2) && r2 == (r1+1)%8)
-        {
-            out_y_lr = 1;
-            restate = 5;reflag = 5;return;
-        }
-        if(l1 == r1 && l2 == dir_prev(l1,1) && r2 == (r1 + 2)%8)
-        {
-            out_y_lr = 0;
-            restate = 5;reflag = 5;return;
-        }
-        restate = 0;reflag = 0;
-        return;
-    }
-    if(restate == 1)
-    {
-        if(l1 == r1 && l2==r2)
-        {restate = 0;reflag = 0;return;}
-        restate = 1;reflag = 1;return ;
-    }
-    if(restate == 2)
-    {
-        if(l1 == r1 && l2==r2)
-        {restate = 0;reflag = 0;return;}
-        restate = 2;reflag = 2;return ;
-    }
-    if(restate == 3)
-    {
-        if(l1 == r1 && l2==r2)
-        {restate = 0;reflag = 0;return;}
-        restate = 3;reflag = 3;return ;
-    }
-    if(restate == 4)
-    {
-        if(l1 == r1 && l2==r2)
-        {restate = 0;reflag = 0;return;}
-        restate = 4;reflag = 4;return ;
-    }
-    if(restate == 5)
-    {
-        if(l1 == r1 && l2==r2)
-        {restate = 0;reflag = 0;return;}
-        restate = 5;reflag = 5;return;
-    }
-    if(restate == 6)
-    {
-        if(l1 == r1 && ((l_first_bend_y>=SCUT_IMAGE_H/6 && r_first_bend_y >= SCUT_IMAGE_H/6) || (l_first_bend_y == -1 && r_first_bend_y == -1)))
-        {
-            restate = 0;reflag = 0;return;
-        }
-        restate = 6;reflag = 6;
-    }
-}
-
-void fill_Y_dir(int lr,int offsetx)
-{
-    int n = (lr == 0) ? l_statics : r_statics;
-    if (n > LINE_LENGTH) {
-        n = LINE_LENGTH;            /* target_mid_line 容量只有 LINE_LENGTH */
-    }
-    reset_target_line();
-    if(lr == 0)
-    {
-        reset_target_line();
-        for(int i = 0;i<n;i++)
-        {
-            target_mid_line[i][0] = l_points[i][0] + offsetx;
-            target_mid_line[i][1] = l_points[i][1];
-        }
-        target_statics = n;
-    }
-    else{
-        reset_target_l();
-        for(int i = 0;i<n;i++)
-        {
-            target_mid_line[i][0] = r_points[i][0] - offsetx;
-            target_mid_line[i][1] = r_points[i][1];
-        }
-        target_statics = n;
-    }
-}
-
-void fill_crossing_dir(int offsety)
-{
-    int limit = mymin(l_statics, r_statics);
-    if (limit > LINE_LENGTH) {
-        limit = LINE_LENGTH;
-    }
-    reset_target_line();
-    int i = 0;
-    int y_start = SCUT_IMAGE_H-3-offsety-8;
-    if(l_first_bend_y !=-1 && r_first_bend_y !=-1)
-    {
-        for(i=0;i<limit;i++)
-        {
-            if(l_points[i][1] <= l_first_bend_y && r_points[i][1] <= r_first_bend_y){
-                break;
-            }
-            target_l_line[i][0] = l_points[i][0];
-            target_l_line[i][1] = l_points[i][1];
-            target_r_line[i][0] = r_points[i][0];
-            target_r_line[i][1] = r_points[i][1];
-        }
-        y_start = (l_first_bend_y + r_first_bend_y) / 2 - offsety-3;
-    }
-    if (find_start(y_start, 20)) {
-        forward();
-        getmin_statics();          /* 这一句现在缺失，必须补 */
-    } else {
-        reset_points();
-    }
-    for(int j = 0;j<mymin(l_statics,r_statics) && i < LINE_LENGTH;j++)
-    {
-        target_l_line[i][0] = l_points[j][0];
-        target_l_line[i][1] = l_points[j][1];
-        target_r_line[i][0] = r_points[j][0];
-        target_r_line[i][1] = r_points[j][1];
-        i++;
-    }
-    target_statics = i;
-    for(int j = 0;j<target_statics;j++)
-    {
-        target_mid_line[j][0] = (target_l_line[j][0] + target_r_line[j][0])/2;
-        target_mid_line[j][1] = (target_l_line[j][1] + target_r_line[j][1])/2;
-    }
-}
-
-void fill_roundabout_in_dir(int offsetx,int offsety)
-{
-    reset_target_line();
-    if(LR == 0)
-    {
-        int i = 0;
-        int start_y = SCUT_IMAGE_H-3 - offsety-5;
-        if(l_first_bend_y != -1 && l_first_bend_y >= SCUT_IMAGE_H / 3)
-        {
-            for(i = 0;i<l_statics && i < LINE_LENGTH;i++)
-            {
-                if(l_points[i][1] <= l_first_bend_y)
-                {break;}
-                target_mid_line[i][0] = l_points[i][0] + offsetx;
-                target_mid_line[i][1] = l_points[i][1];
-            }
-            start_y = l_first_bend_y - offsety -5 ;
-        }
-        if (find_start(start_y, 10)) {
-            forward();
-            getmin_statics();          /* 这一句现在缺失，必须补 */
-        } else {
-            reset_points();
-        }
-        for(int j = 0;j<l_statics && i < LINE_LENGTH;j++)
-        {
-            target_mid_line[i][0] = l_points[j][0]+ offsetx;
-            target_mid_line[i][1] = l_points[j][1];
-            i++;
-        }
-        target_statics = i;
-    }
-    else{
-        int i = 0;
-        int start_y = SCUT_IMAGE_H-3 - offsety-5;
-        if(r_first_bend_y != -1 && r_first_bend_y >= SCUT_IMAGE_H / 3)
-        {
-            for(i = 0;i<r_statics && i < LINE_LENGTH;i++)
-            {
-                if(r_points[i][1] <= r_first_bend_y)
-                {break;}
-                target_mid_line[i][0] = r_points[i][0] - offsetx;
-                target_mid_line[i][1] = r_points[i][1];
-            }
-            start_y = r_first_bend_y - offsety-5;
-        }
-        if (find_start(start_y, 10)) {
-            forward();
-            getmin_statics();          /* 这一句现在缺失，必须补 */
-        } else {
-            reset_points();
-        }
-        for(int j = 0;j<r_statics && i < LINE_LENGTH;j++)
-        {
-            target_mid_line[i][0] = r_points[j][0] - offsetx;
-            target_mid_line[i][1] = r_points[j][1];
-            i++;
-        }
-        target_statics = i;
-    }
-}
-
-void fill_roundabout_out_dir(int offsetx,int offsety)
-{
-    reset_target_line();
-    if(LR == 1)
-    {
-        int i = 0;
-        int start_y = SCUT_IMAGE_H-3 - offsety-5;
-        if(l_first_bend_y != -1)
-        {
-            for(i = 0;i<l_statics && i < LINE_LENGTH;i++)
-            {
-                if(l_points[i][1] <= l_first_bend_y)
-                {break;}
-                target_mid_line[i][0] = l_points[i][0] + offsetx;
-                target_mid_line[i][1] = l_points[i][1];
-            }
-            start_y = l_first_bend_y - offsety-5;
-        }
-        if (find_start(start_y, 10)) {
-            forward();
-            getmin_statics();          /* 这一句现在缺失，必须补 */
-        } else {
-            reset_points();
-        }
-        for(int j = 0;j<l_statics && i < LINE_LENGTH;j++)
-        {
-            target_mid_line[i][0] = l_points[j][0]+ offsetx;
-            target_mid_line[i][1] = l_points[j][1];
-            i++;
-        }
-        target_statics = i;
-    }
-    else{
-        int i = 0;
-        int start_y = SCUT_IMAGE_H-3 - offsety-5;
-        if(r_first_bend_y != -1)
-        {
-            for(i = 0;i<r_statics && i < LINE_LENGTH;i++)
-            {
-                if(r_points[i][1] <= r_first_bend_y)
-                {break;}
-                target_mid_line[i][0] = r_points[i][0] - offsetx;
-                target_mid_line[i][1] = r_points[i][1];
-            }
-            start_y = r_first_bend_y - offsety-5;
-        }
-        if (find_start(start_y, 10)) {
-            forward();
-            getmin_statics();          /* 这一句现在缺失，必须补 */
-        } else {
-            reset_points();
-        }
-        for(int j = 0;j<r_statics && i < LINE_LENGTH;j++)
-        {
-            target_mid_line[i][0] = r_points[j][0] - offsetx;
-            target_mid_line[i][1] = r_points[j][1];
-            i++;
-        }
-        target_statics = i;
-    }
-}
-
-void fill_none_dir(void)
-{
-    /* target_*_line 只有 LINE_LENGTH 个槽位，巡线点数可能更多，必须截断，
-     * 否则会写到数组外面。 */
-    int ln = l_statics > LINE_LENGTH ? LINE_LENGTH : l_statics;
-    int rn = r_statics > LINE_LENGTH ? LINE_LENGTH : r_statics;
-    reset_target_line();
-    for(int i = 0;i<ln;i++)
-    {
-        target_l_line[i][0] = l_points[i][0];
-        target_l_line[i][1] = l_points[i][1];
-    }
-    target_l_statics = ln;
-    for(int i = 0;i<rn;i++)
-    {
-        target_r_line[i][0] = r_points[i][0];
-        target_r_line[i][1] = r_points[i][1];
-    }
-    target_r_statics = rn;
-    int j;
-    for(j = 0;j<mymin(target_l_statics,target_r_statics);j++)
-    {
-        target_mid_line[j][0] = (target_l_line[j][0] + target_r_line[j][0])/2;
-        target_mid_line[j][1] = (target_l_line[j][1] + target_r_line[j][1])/2;
-    }
-    target_statics = j;
-}
-
-
-void update_dir_info(void)
-{
-    if(restate == 0)
-    {
-        fill_none_dir();LR=0;out_y_lr = 0;
-    }
-    if(restate == 1)
-    {
-        fill_crossing_dir(Offset_y);
-    }
-    if(restate == 2)
-    {
-        fill_Y_dir(0, Offset_x);
-    }
-    if(restate == 3)
-    {
-        fill_roundabout_in_dir(Offset_x, Offset_y);
-    }
-    if(restate == 4)
-    {
-        fill_roundabout_out_dir(Offset_x, Offset_y);
-    }
-    if(restate == 5)
-    {
-        fill_Y_dir(out_y_lr, Offset_x);
-    }
-    if(restate == 6)
-    {
-        fill_none_dir();
-    }
-}
-
-/* ========== 把 target_mid_line 补成一条连续的中线（final_line） ==========
- * target_mid_line 里可能有两种"断"：
- *   1) 线的开头不是 first_point（十字/环岛补线时会从弯点上方重新巡线，
- *      下面那一段没接上）——先把 first_point 写进去，再用直线连到线的开头；
- *   2) 中间相邻两点的间距超过 1（缺行 / 跳变）——用直线把中间的点补出来。
- * 结果放进 final_line[]，点数在 final_statics 里；补完之后相邻两点一定是
- * 8 邻接的（|dx|<=1 且 |dy|<=1），可以直接拿去算预瞄/拟合。
+ * @brief 把一段可能间断的折线补成 8 邻接的连续折线。
+ * @note 先把起始点 (fx,fy) 放进 dst；之后每读一个点，如果和上一个写入的
+ *       点不相邻，就按直线补中间点；重复点跳过，坐标 < 0 的无效点跳过。
  */
-
-
-
-/**
- * @brief 把一段可能间断的折线补成连续折线。
- * @param[in]  src    输入点列（target_mid_line）
- * @param[in]  n      输入点数（target_statics）
- * @param[in]  fx,fy  起始点（first_point）；任一为负表示没有起始点
- * @param[out] dst    输出点列（final_line）
- * @param[in]  dst_max dst 容量，写满就停
- * @return 输出点数
- * @note   先把 (fx,fy) 放进 dst；之后每读一个点，如果它和上一个写入的点
- *         不相邻（|dx|>1 或 |dy|>1），就先在两点之间按直线补点，再写该点。
- *         重复点会跳过，所以不管线的开头是不是 (fx,fy)，结果都是连续的。
- *         中线上坐标 < 0 的无效点会被跳过，它前后的点照样连起来。
- */
-int connect_line(const int16_t (*src)[2], int n, int fx, int fy,
-                 int16_t (*dst)[2], int dst_max)
+static int connect_line(const int16_t (*src)[2], int n, int fx, int fy,
+                        int16_t (*dst)[2], int dst_max)
 {
     int i, out = 0;
-    int px = 0, py = 0;         /* 上一个写进 dst 的点 */
-    int have = 0;               /* dst 里是否已经有上一个点 */
+    int px = 0, py = 0;
+    int have = 0;
 
     if (dst == 0 || dst_max <= 0) {
         return 0;
@@ -1454,10 +877,9 @@ int connect_line(const int16_t (*src)[2], int n, int fx, int fy,
         n = LINE_LENGTH;
     }
 
-    /* 起始点先放进去；线的第一个有效点会和它用直线连上 */
     if (fx >= 0 && fy >= 0) {
-        dst[0][0] = fx;
-        dst[0][1] = fy;
+        dst[0][0] = (int16_t)fx;
+        dst[0][1] = (int16_t)fy;
         px = fx;
         py = fy;
         have = 1;
@@ -1470,10 +892,10 @@ int connect_line(const int16_t (*src)[2], int n, int fx, int fy,
         int dx, dy, adx, ady, steps, t;
 
         if (x < 0 || y < 0) {
-            continue;               /* 无效点：跳过，前后两点直接连 */
+            continue;
         }
         if (have && x == px && y == py) {
-            continue;               /* 和上一个点重复，不写第二遍 */
+            continue;
         }
 
         if (have) {
@@ -1483,17 +905,16 @@ int connect_line(const int16_t (*src)[2], int n, int fx, int fy,
             ady = (dy < 0) ? -dy : dy;
             steps = (adx > ady) ? adx : ady;
 
-            /* 两点不相邻：按直线补中间的点（不含两端） */
             for (t = 1; t < steps && out < dst_max; t++) {
-                dst[out][0] = px + (dx * t) / steps;
-                dst[out][1] = py + (dy * t) / steps;
+                dst[out][0] = (int16_t)(px + (dx * t) / steps);
+                dst[out][1] = (int16_t)(py + (dy * t) / steps);
                 out++;
             }
         }
 
         if (out < dst_max) {
-            dst[out][0] = x;
-            dst[out][1] = y;
+            dst[out][0] = (int16_t)x;
+            dst[out][1] = (int16_t)y;
             out++;
             px = x;
             py = y;
@@ -1504,156 +925,825 @@ int connect_line(const int16_t (*src)[2], int n, int fx, int fy,
     return out;
 }
 
-/**
- * @brief 用 first_point 和 target_mid_line 生成连续中线 final_line[]。
- * @param[in] fx,fy 起始点（一般就是 first_point_x, first_point_y）
- * @return final_line 的点数（同时放在 final_statics 里）
- * @note   update_dir_info() 之后调用；只保证 0..final_statics-1 这些点有效。
- */
-int make_final_line(int fx, int fy)
+static int make_final_line(int fx, int fy)
 {
     final_statics = connect_line(target_mid_line, target_statics,
-                                 fx, fy, final_line, FINAL_LINE_MAX);
+                                 fx, fy, final_line, MAX_STEP);
     return final_statics;
 }
 
+/* ---------------- 十字/三岔识别（边框扫描 + 投票） ---------------- */
 
-int px1=-1,px2=-1,px3=-1,py1=-1,py2=-1,py3=-1;
-/* 上一帧的近段中点。复用上一帧时必须和 px1..py3 一起恢复，
- * 否则上层（team_vision.c）读到的是未初始化的 near_mid。 */
-static int pnx=-1, pny=-1;
+#define CROSS_MAX 8
 
-static void clear_last_line(void)
+static int16_t cross_x[CROSS_MAX];
+static int16_t cross_y[CROSS_MAX];
+static int cross_cnt = 0;
+static int group_cnt = 0;
+
+static int16_t cross_rect_x0 = -1;
+static int16_t cross_rect_y0 = -1;
+static int16_t cross_rect_x1 = -1;
+static int16_t cross_rect_y1 = -1;
+
+static int rect_width = 60;
+static int rect_height = 60;
+
+#define RECT_EDGE_MARGIN 2
+
+static void cross_group(int sx, int sy, int ex, int ey)
 {
-    px1 = px2 = px3 = py1 = py2 = py3 = -1;
-    pnx = pny = -1;
-}
-
-int is_have_line = 0;
-void get_ppoints(const TeamPixel *near_mid)
-{
-    px1 = first_point_x;
-    px2 = X1;
-    px3 = X2;
-    py1 = first_point_y;
-    py2 = Y1;
-    py3 = Y2;
-    if (near_mid != 0) {
-        pnx = near_mid->x;
-        pny = near_mid->y;
+    if (cross_cnt + 2 > CROSS_MAX) {
+        return;
     }
+    cross_x[cross_cnt] = (int16_t)sx; cross_y[cross_cnt] = (int16_t)sy; cross_cnt++;
+    cross_x[cross_cnt] = (int16_t)ex; cross_y[cross_cnt] = (int16_t)ey; cross_cnt++;
+    group_cnt++;
 }
 
-void set_ppoints(TeamPixel *near_mid)
+/**
+ * @brief 沿矩形边框走一圈的第 k 个点（下边→左边→上边→右边，角点只算一次）。
+ * @return 整个边框的点数
+ */
+static int cross_path_point(int x0, int y0, int x1, int y1, int k,
+                            int *px, int *py)
 {
-    first_point_x = px1;
-    X1=px2;
-    X2=px3;
-    first_point_y=py1;
-    Y1=py2;
-    Y2=py3;
-    if (near_mid != 0) {
-        *near_mid = (TeamPixel){pnx, pny};
+    int x_mid = (x0 + x1) / 2;
+    int la = x_mid - x0 + 1;
+    int lb = y1 - y0;
+    int lc = x1 - x0;
+    int ld = y1 - y0;
+    int le = x1 - 1 - x_mid;
+
+    if (k < la) {
+        *px = x_mid - k;
+        *py = y1;
+    } else if ((k -= la) < lb) {
+        *px = x0;
+        *py = y1 - 1 - k;
+    } else if ((k -= lb) < lc) {
+        *px = x0 + 1 + k;
+        *py = y0;
+    } else if ((k -= lc) < ld) {
+        *px = x1;
+        *py = y0 + 1 + k;
+    } else {
+        k -= ld;
+        *px = x1 - 1 - k;
+        *py = y1;
     }
+
+    return la + lb + lc + ld + le;
 }
 
-void reset_XY(void)
+static void rect_edges_at_size(int cx, int cy, int width, int height,
+                               int *x0, int *y0, int *x1, int *y1)
 {
-    first_point_x = -1;
-    X1 = -1;
-    X2 = -1;
-    first_point_y = -1;
-    Y1 = -1;
-    Y2 =-1;
-}
+    int half_w, half_h;
+    int ex0, ey0, ex1, ey1;
 
-void team_vision_reset(void)
-{
-   reset_restate();
-   /* 清掉上一帧缓存：新 session 不能沿用旧位置。 */
-   clear_last_line();
-   is_have_line = 0;
-   reset_XY();
-}
+    half_w = (width  > 0) ? width  / 2 : 0;
+    half_h = (height > 0) ? height / 2 : 0;
 
-/* 本帧没寻到线：沿用上一帧的点、近点和 restate，只把 is_have_line 置 0。
- * 返回 0 表示还没有任何可沿用的结果（冷启动或刚 reset 过）。 */
-static bool reuse_last_line(TeamPixel *near_mid)
-{
-    if (px1 < 0) {
-        return false;
+    ex0 = cx - half_w;
+    ey0 = cy - half_h;
+    ex1 = cx + half_w;
+    ey1 = cy + half_h;
+
+    if (ex0 < RECT_EDGE_MARGIN) { ex0 = RECT_EDGE_MARGIN; }
+    if (ey0 < RECT_EDGE_MARGIN) { ey0 = RECT_EDGE_MARGIN; }
+    if (ex1 > SCUT_IMAGE_W - 1 - RECT_EDGE_MARGIN) {
+        ex1 = SCUT_IMAGE_W - 1 - RECT_EDGE_MARGIN;
     }
-    is_have_line = 0;
-    set_ppoints(near_mid);
-    return true;
+    if (ey1 > SCUT_IMAGE_H - 1 - RECT_EDGE_MARGIN) {
+        ey1 = SCUT_IMAGE_H - 1 - RECT_EDGE_MARGIN;
+    }
+
+    if (ex0 > ex1) { int t = ex0; ex0 = ex1; ex1 = t; }
+    if (ey0 > ey1) { int t = ey0; ey0 = ey1; ey1 = t; }
+
+    if (x0) { *x0 = ex0; }
+    if (y0) { *y0 = ey0; }
+    if (x1) { *x1 = ex1; }
+    if (y1) { *y1 = ey1; }
 }
 
-bool team_vision_points(const FrameView *frame, int preview_px, TeamPixel points[3],
-                        TeamPixel *near_mid, int *element, int *stage)
+static void rect_edges_at(int cx, int cy, int *x0, int *y0, int *x1, int *y1)
 {
-    *element = *stage = -1;
-    reset_lrxy();
-    reset_points();
-    reset_XY();
-    if (!frame || !frame->pixels || frame->width != APP_WIDTH ||
-        frame->height != APP_HEIGHT || frame->stride < frame->width)
-        return false;
-    source_frame=frame;
-    bool traced = false;
-    int threshold=GetThre(experience_value);
-    if (threshold >= 0) {
-        mybinary(threshold);
-        mypadding(2);
-        if (find_start(SCUT_IMAGE_H-3,10) && forward())
-        {
-            /* 先记下元素状态：如果这帧补不出可用中线，要把它还原成上一帧的值 */
-            int prev_restate = restate, prev_reflag = reflag;
-            int prev_lr = LR, prev_out_y_lr = out_y_lr;
-            traced = true;
-            getmin_statics();
-            reset_target_line();
-            get_first_point();
-            get_line_seg_dir(0); 
-            get_line_seg_dir_filt(0);
-            get_line_seg_dir_compact(2);
-            l1=l_seg_dir_pack[0],r1=r_seg_dir_pack[0],l2=l_seg_dir_pack[1],r2=r_seg_dir_pack[1];
-            analyze_dir();
-            update_dir_info();
-            make_final_line(first_point_x, first_point_y);
-            if (final_statics <= 5)
-            {
-                /* 没形成可用中线：这一帧不算"重新寻到线"，
-                 * restate/reflag/LR 保持上一帧，等下一帧重判 */
-                restate = prev_restate;
-                reflag = prev_reflag;
-                LR = prev_lr;
-                out_y_lr = prev_out_y_lr;
-                traced = false;
+    rect_edges_at_size(cx, cy, rect_width, rect_height,
+                       x0, y0, x1, y1);
+}
+
+/**
+ * @brief 在 (cx,cy) 处按当前矩形边框扫描白段，得到若干"组"（每段两端的黑白跳变）。
+ * @return 组数
+ */
+static int find_cross_at(int cx, int cy)
+{
+    int x0, y0, x1, y1;
+    int n, k;
+    int x = 0, y = 0;
+    int px = 0, py = 0;
+    int prev_w = 0;
+    int trans = 0;
+    int run_open = 0;
+    int run_bx = -1, run_by = -1;
+    int run_head = 0;
+    int fx = -1, fy = -1;
+    int head_after_x = -1, head_after_y = -1;
+    int head_done = 0;
+
+    cross_cnt = 0;
+    group_cnt = 0;
+    for (k = 0; k < CROSS_MAX; k++) {
+        cross_x[k] = -1;
+        cross_y[k] = -1;
+    }
+
+    rect_edges_at(cx, cy, &x0, &y0, &x1, &y1);
+    cross_rect_x0 = (int16_t)x0; cross_rect_y0 = (int16_t)y0;
+    cross_rect_x1 = (int16_t)x1; cross_rect_y1 = (int16_t)y1;
+    if (x1 - x0 < 1 || y1 - y0 < 1) {
+        return 0;
+    }
+
+    n = cross_path_point(x0, y0, x1, y1, 0, &x, &y);
+
+    for (k = 0; k < n; k++) {
+        int w;
+
+        cross_path_point(x0, y0, x1, y1, k, &x, &y);
+        w = is_white(x, y);
+
+        if (k == 0) {
+            fx = x; fy = y;
+        } else if (w != prev_w) {
+            trans++;
+        }
+
+        if (w) {
+            if (!run_open) {
+                run_open = 1;
+                run_head = (k == 0);
+                run_bx = px;
+                run_by = py;
+            }
+        } else if (run_open) {
+            run_open = 0;
+            if (run_head) {
+                head_after_x = x;
+                head_after_y = y;
+                head_done = 1;
+            } else {
+                cross_group(run_bx, run_by, x, y);
+            }
+        }
+
+        px = x;
+        py = y;
+        prev_w = w;
+    }
+
+    if (trans == 0) {
+        return 0;
+    }
+
+    if (run_open) {
+        if (head_done) {
+            cross_group(run_bx, run_by, head_after_x, head_after_y);
+        } else {
+            cross_group(run_bx, run_by, fx, fy);
+        }
+    } else if (head_done) {
+        cross_group(px, py, head_after_x, head_after_y);
+    }
+
+    return group_cnt;
+}
+
+#define CROSS_VOTE_N         3
+#define CROSS_VOTE_SIZE_STEP 2
+
+/**
+ * @brief 用 3 个尺寸的矩形各扫一次，组数投票一致才认可。
+ * @param[out] voted_groups 投票得到的组数
+ */
+static int find_cross_at_vote(int cx, int cy, int *voted_groups)
+{
+    int box_groups[CROSS_VOTE_N];
+    int box_cross_cnt[CROSS_VOTE_N];
+    int box_x0[CROSS_VOTE_N], box_y0[CROSS_VOTE_N];
+    int box_x1[CROSS_VOTE_N], box_y1[CROSS_VOTE_N];
+    int16_t snap_x[CROSS_VOTE_N][CROSS_MAX];
+    int16_t snap_y[CROSS_VOTE_N][CROSS_MAX];
+    int base_width = rect_width;
+    int base_height = rect_height;
+    int voted = -1;
+    int chosen = -1;
+    int i, k;
+
+    if (voted_groups == 0) {
+        return 0;
+    }
+    *voted_groups = -1;
+
+    for (i = 0; i < CROSS_VOTE_N; i++) {
+        rect_width = base_width + i * CROSS_VOTE_SIZE_STEP;
+        rect_height = base_height + i * CROSS_VOTE_SIZE_STEP;
+        box_groups[i] = find_cross_at(cx, cy);
+        box_cross_cnt[i] = cross_cnt;
+        box_x0[i] = cross_rect_x0;
+        box_y0[i] = cross_rect_y0;
+        box_x1[i] = cross_rect_x1;
+        box_y1[i] = cross_rect_y1;
+        for (k = 0; k < CROSS_MAX; k++) {
+            snap_x[i][k] = cross_x[k];
+            snap_y[i][k] = cross_y[k];
+        }
+    }
+
+    rect_width = base_width;
+    rect_height = base_height;
+
+    if (box_groups[0] == box_groups[1] ||
+        box_groups[0] == box_groups[2]) {
+        voted = box_groups[0];
+    } else if (box_groups[1] == box_groups[2]) {
+        voted = box_groups[1];
+    }
+
+    if (voted < 0) {
+        cross_cnt = 0;
+        group_cnt = 0;
+        cross_rect_x0 = -1;
+        cross_rect_y0 = -1;
+        cross_rect_x1 = -1;
+        cross_rect_y1 = -1;
+        for (k = 0; k < CROSS_MAX; k++) {
+            cross_x[k] = -1;
+            cross_y[k] = -1;
+        }
+        return 0;
+    }
+
+    for (i = 0; i < CROSS_VOTE_N; i++) {
+        if (box_groups[i] == voted) {
+            chosen = i;
+            break;
+        }
+    }
+    if (chosen < 0) {
+        return 0;
+    }
+
+    group_cnt = voted;
+    cross_cnt = box_cross_cnt[chosen];
+    cross_rect_x0 = (int16_t)box_x0[chosen];
+    cross_rect_y0 = (int16_t)box_y0[chosen];
+    cross_rect_x1 = (int16_t)box_x1[chosen];
+    cross_rect_y1 = (int16_t)box_y1[chosen];
+    for (k = 0; k < CROSS_MAX; k++) {
+        cross_x[k] = snap_x[chosen][k];
+        cross_y[k] = snap_y[chosen][k];
+    }
+
+    *voted_groups = voted;
+    return 1;
+}
+
+/**
+ * @brief 点在矩形边框上的序号（从下边左端开始顺时针）。
+ */
+static int border_order_index(int px, int py)
+{
+    int x0 = cross_rect_x0, y0 = cross_rect_y0;
+    int x1 = cross_rect_x1, y1 = cross_rect_y1;
+    int la, lb, lc;
+
+    if (x1 <= x0 || y1 <= y0) {
+        return -1;
+    }
+    la = x1 - x0 + 1;
+    lb = y1 - y0;
+    lc = x1 - x0;
+
+    if (py == y1 && px >= x0) {
+        return px - x0;
+    }
+    if (px == x1 && py < y1) {
+        return la + (y1 - 1 - py);
+    }
+    if (py == y0 && px < x1) {
+        return la + lb + (x1 - 1 - px);
+    }
+    if (px == x0) {
+        return la + lb + lc + (py - y0 - 1);
+    }
+    return -1;
+}
+
+#define CROSS_DIR_CCW   0
+#define CROSS_DIR_CW    1
+
+/**
+ * @brief 取相隔一组（本组的前/后第二组）的组号，用来换到对向出口。
+ *        边框上一组白段 = 两条边，所以同一方向的下一个出口隔 2 组。
+ */
+static int cross_next2_group(int g, int dir)
+{
+    int idx[CROSS_MAX / 2];
+    int ord[CROSS_MAX / 2];
+    int n, i, j, t, pos;
+
+    if (g < 0 || g >= group_cnt || group_cnt < 3) {
+        return -1;
+    }
+    if (dir != CROSS_DIR_CCW && dir != CROSS_DIR_CW) {
+        return -1;
+    }
+    if (cross_rect_x1 <= cross_rect_x0 || cross_rect_y1 <= cross_rect_y0) {
+        return -1;
+    }
+
+    n = group_cnt;
+    if (n > CROSS_MAX / 2) {
+        n = CROSS_MAX / 2;
+    }
+
+    for (i = 0; i < n; i++) {
+        int a = border_order_index(cross_x[2 * i], cross_y[2 * i]);
+        int b = border_order_index(cross_x[2 * i + 1], cross_y[2 * i + 1]);
+        idx[i] = (a < b) ? a : b;
+        ord[i] = i;
+    }
+
+    for (i = 0; i + 1 < n; i++) {
+        for (j = i + 1; j < n; j++) {
+            if (idx[ord[j]] < idx[ord[i]]) {
+                t = ord[i];
+                ord[i] = ord[j];
+                ord[j] = t;
             }
         }
     }
 
-    if (traced && final_statics > 5)
-    {
-        /* 本帧重新寻到线：更新缓存和 restate，标志位置 1 */
-        is_have_line = 1;
-        pred_points(preview_px, near_mid);
-        get_ppoints(near_mid);
+    pos = 0;
+    for (i = 0; i < n; i++) {
+        if (ord[i] == g) {
+            pos = i;
+        }
     }
-    else if (!reuse_last_line(near_mid))
-    {
-        /* 还没有任何成功寻线的结果，没有状态可以保持 */
+
+    if (dir == CROSS_DIR_CW) {
+        return ord[(pos - 2 + n) % n];
+    }
+    return ord[(pos + 2) % n];
+}
+
+/**
+ * @brief 扫描矩形的中心：优先取左右第一个折点的中点，并上移 15 像素。
+ */
+static void get_center(int *cx, int *cy)
+{
+    int l_ok = (l_first_bend_x >= 0 && l_first_bend_y >= 0);
+    int r_ok = (r_first_bend_x >= 0 && r_first_bend_y >= 0);
+
+    if (l_ok && r_ok) {
+        *cx = (l_first_bend_x + r_first_bend_x) / 2;
+        *cy = (l_first_bend_y + r_first_bend_y - 10 - 5) / 2;
+    } else if (l_ok) {
+        *cx = l_first_bend_x;
+        *cy = l_first_bend_y - 10 - 5;
+    } else if (r_ok) {
+        *cx = r_first_bend_x;
+        *cy = r_first_bend_y - 10 - 5;
+    } else {
+        *cx = SCUT_IMAGE_W / 2;
+        *cy = SCUT_IMAGE_H - 11;
+    }
+}
+
+#define GROUP_SIDE_MID_X 8
+
+/**
+ * @brief 判断某个白段组在横向上的位置：0=中间 1=左 2=右。
+ */
+static int group_side_type(int g)
+{
+    int i;
+    int ref_x;
+    int left = 0, mid = 0, right = 0;
+
+    if (g < 0 || g >= group_cnt) {
+        return -1;
+    }
+
+    ref_x = (cross_x[2 * g] + cross_x[2 * g + 1]) / 2;
+
+    for (i = 0; i < group_cnt; i++) {
+        int mx;
+
+        if (i == g) {
+            continue;
+        }
+        mx = (cross_x[2 * i] + cross_x[2 * i + 1]) / 2;
+        if (mx < ref_x - GROUP_SIDE_MID_X) {
+            left++;
+        } else if (mx > ref_x + GROUP_SIDE_MID_X) {
+            right++;
+        } else {
+            mid++;
+        }
+    }
+
+    if (left == 1 && right == 1 && mid == 1) {
+        return 0;
+    }
+    if (left >= 2) {
+        return 1;
+    }
+    if (right >= 2) {
+        return 2;
+    }
+    return -1;
+}
+
+/* ---------------- 元素判断与补线 ---------------- */
+
+/**
+ * @brief 根据矩形扫描的组数更新元素状态（与参考实现一致）。
+ *        4 组及以上=十字；3 组=三岔，并按左右组数决定走哪一侧。
+ */
+static void analyze(void)
+{
+    int cx = 0, cy = 0;
+    int i, left_cnt = 0;
+    int voted_groups = 0;
+
+    get_center(&cx, &cy);
+    if (!find_cross_at_vote(cx, cy, &voted_groups)) {
+        state = 0;
+        return;
+    }
+    group_cnt = voted_groups;
+
+    if (group_cnt >= 4) {
+        state = 2;
+        return;
+    }
+
+    if (group_cnt == 3) {
+        for (i = 0; i < group_cnt; i++) {
+            if (cross_x[2 * i] < cx) {
+                left_cnt++;
+            }
+        }
+        LR = (left_cnt * 2 >= group_cnt) ? 1 : 0;
+        state = 1;
+        return;
+    }
+
+    state = 0;
+}
+
+/**
+ * @brief 普通路段：左右边线按点号取中点。
+ */
+static void fill_none(void)
+{
+    int i, n;
+
+    reset_target_line();
+
+    n = mymin(l_statics, r_statics);
+    n = mymin(n, LINE_LENGTH);
+    for (i = 0; i < n; i++) {
+        target_mid_line[i][0] = (int16_t)((l_points[i][0] + r_points[i][0]) / 2);
+        target_mid_line[i][1] = (int16_t)((l_points[i][1] + r_points[i][1]) / 2);
+    }
+    target_statics = n;
+}
+
+/**
+ * @brief 三岔/环岛入口：沿单侧边线平移 offsetx 像素作为目标中线。
+ */
+static void fill_three_way(int lr, int offsetx)
+{
+    int i, n;
+
+    reset_target_line();
+
+    if (lr == 0) {
+        n = mymin(l_statics, LINE_LENGTH);
+        for (i = 0; i < n; i++) {
+            target_mid_line[i][0] = (int16_t)(l_points[i][0] + offsetx);
+            target_mid_line[i][1] = (int16_t)l_points[i][1];
+        }
+        target_statics = n;
+    } else {
+        n = mymin(r_statics, LINE_LENGTH);
+        for (i = 0; i < n; i++) {
+            target_mid_line[i][0] = (int16_t)(r_points[i][0] - offsetx);
+            target_mid_line[i][1] = (int16_t)r_points[i][1];
+        }
+        target_statics = n;
+    }
+}
+
+static int is_near(int x1, int x2, int y1, int y2)
+{
+    if (myabs(x1 - x2) <= 1 && myabs(y1 - y2) <= 1) {
+        return 1;
+    }
+    return 0;
+}
+
+static int is_near2(int x1, int x2, int y1, int y2)
+{
+    if (myabs(x1 - x2) <= 2 && myabs(y1 - y2) <= 2) {
+        return 1;
+    }
+    return 0;
+}
+
+static int if_have_near(int x1, int y1, int x2, int y2)
+{
+    int i;
+
+    for (i = 0; i < group_cnt; i++) {
+        if (is_near2(x1, cross_x[2 * i], y1, cross_y[2 * i]) &&
+            is_near2(x2, cross_x[2 * i + 1], y2, cross_y[2 * i + 1])) {
+            return i;
+        }
+        if (is_near2(x1, cross_x[2 * i + 1], y1, cross_y[2 * i + 1]) &&
+            is_near2(x2, cross_x[2 * i], y2, cross_y[2 * i])) {
+            return i;
+        }
+    }
+
+    for (i = 0; i < group_cnt; i++) {
+        if (is_near(x1, cross_x[2 * i], y1, cross_y[2 * i]) ||
+            is_near(x1, cross_x[2 * i + 1], y1, cross_y[2 * i + 1]) ||
+            is_near(x2, cross_x[2 * i], y2, cross_y[2 * i]) ||
+            is_near(x2, cross_x[2 * i + 1], y2, cross_y[2 * i + 1])) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/**
+ * @brief 十字/四岔：先沿中线走到第一个白段组，再换到对向出口补线。
+ *        换出口后如果起点能重新爬线，就回头补一段真实线，否则继续沿原中线。
+ */
+static void fill_four_way(void)
+{
+    int j;
+    int group_index = -1;
+    int next_group_index;
+
+    reset_target_line();
+
+    for (j = 0; j < mymin(l_statics, r_statics) && target_statics < LINE_LENGTH; j++) {
+        group_index = if_have_near(l_points[j][0], l_points[j][1],
+                                   r_points[j][0], r_points[j][1]);
+        if (group_index != -1) {
+            break;
+        }
+        target_mid_line[target_statics][0] =
+            (int16_t)((l_points[j][0] + r_points[j][0]) / 2);
+        target_mid_line[target_statics][1] =
+            (int16_t)((l_points[j][1] + r_points[j][1]) / 2);
+        target_statics++;
+    }
+
+    if (group_index >= 0) {
+        offset_dir = group_side_type(group_index);
+        next_group_index = cross_next2_group(group_index, CROSS_DIR_CCW);
+        if (next_group_index >= 0 && next_group_index < group_cnt) {
+            lx = cross_x[2 * next_group_index];
+            ly = cross_y[2 * next_group_index];
+            rx = cross_x[2 * next_group_index + 1];
+            ry = cross_y[2 * next_group_index + 1];
+            if (lx > rx) {
+                int t;
+                t = lx; lx = rx; rx = t;
+                t = ly; ly = ry; ry = t;
+            }
+
+            if (forward_ready()) {
+                can_retrace = 1;    /* 可以再次爬线 */
+            }
+        }
+    }
+
+    if (can_retrace) {
+        int ld, rd = -1;
+        if (offset_dir == 0) {
+            ld = 6; rd = 6;
+        } else if (offset_dir == 1) {
+            ld = 5; rd = 5;
+        } else if (offset_dir == 2) {
+            ld = 7; rd = 7;
+        } else {
+            ld = rd = 6;
+        }
+        forward(ld, rd);
+
+        for (j = 0; j < mymin(l_statics, r_statics) && target_statics < LINE_LENGTH; j++) {
+            target_mid_line[target_statics][0] =
+                (int16_t)((l_points[j][0] + r_points[j][0]) / 2);
+            target_mid_line[target_statics][1] =
+                (int16_t)((l_points[j][1] + r_points[j][1]) / 2);
+            target_statics++;
+        }
+        return;
+    }
+
+    for (; j < mymin(l_statics, r_statics) && target_statics < LINE_LENGTH; j++) {
+        target_mid_line[target_statics][0] =
+            (int16_t)((l_points[j][0] + r_points[j][0]) / 2);
+        target_mid_line[target_statics][1] =
+            (int16_t)((l_points[j][1] + r_points[j][1]) / 2);
+        target_statics++;
+    }
+}
+
+static void update_info(void)
+{
+    can_retrace = 0;
+    offset_dir = -1;
+    if (state == 0) {
+        fill_none();
+    } else if (state == 1) {
+        fill_three_way(LR, 6);
+    } else if (state == 2) {
+        fill_four_way();
+    }
+}
+
+/* ---------------- 电控接口与对外入口 ---------------- */
+
+/**
+ * @brief 兼容 V1.8 的元素编码：参考实现的 0=普通、1=三岔、2=十字，
+ *        接入层沿用旧编码 0=普通、1=十字、2=Y/三岔。
+ */
+static int element_code(int s)
+{
+    if (s == 2) {
+        return 1;               /* 十字 -> 旧的 1 */
+    }
+    if (s == 1) {
+        return 2;               /* 三岔 -> 旧的 2 */
+    }
+    return 0;
+}
+
+/**
+ * @brief 把 final_line 的前 TEAM_VISION_LINE_POINTS 个点发布给电控。
+ * @note  n = min(final_statics, TEAM_VISION_LINE_POINTS)：点数不足就原样返回，
+ *        不会补无效点。fresh=1 表示本帧重新寻到线；fresh=0 表示沿用上一帧。
+ */
+static void publish_control_line(void)
+{
+    int n = final_statics;
+
+    if (n < 0) {
+        n = 0;
+    }
+    if (n > TEAM_VISION_LINE_POINTS) {
+        n = TEAM_VISION_LINE_POINTS;
+    }
+
+    control_line.frame_id = source_frame ? source_frame->frame_id : 0;
+    control_line.capture_ms = source_frame ? source_frame->capture_ms : 0;
+    control_line.count = (uint8_t)n;
+    control_line.fresh = (is_have_line != 0);
+    control_line.element = (uint8_t)element_code(state);
+    for (int i = 0; i < n; i++) {
+        control_line.point[i].x = (uint8_t)final_line[i][0];
+        control_line.point[i].y = (uint8_t)final_line[i][1];
+    }
+}
+
+/**
+ * @brief 本次 final_line 的前 50 个点（电控读取入口）。
+ * @return 只读结构指针；count=0 表示没有可用点。
+ */
+const TeamVisionLine *team_vision_line(void)
+{
+    return &control_line;
+}
+
+void team_vision_reset(void)
+{
+    state = 0;
+    LR = 0;
+    offset_dir = -1;
+    can_retrace = 0;
+    is_have_line = 0;
+
+    reset_points();
+    reset_target_line();
+    reset_first_bends();
+    reset_XY();
+    clear_last_line();
+
+    final_statics = 0;
+    memset(&control_line, 0, sizeof control_line);
+}
+
+/**
+ * @brief 一帧识别：与 camera_no_comments.c 的 camera_process 相同流程。
+ * @param[in]  frame      稳定帧
+ * @param[in]  preview_px 预瞄距离（对应参考实现 pred_points(65) 的 65）
+ * @param[out] points     近点、中点、远点（屏幕坐标）
+ * @param[out] near_mid   近段补采点，可传 0
+ * @param[out] element    元素编码（0 普通 / 1 十字 / 2 三岔）
+ * @param[out] stage      1=本帧新线 0=沿用上一帧
+ * @return 是否有可供上层使用的点
+ */
+bool team_vision_points(const FrameView *frame, int preview_px, TeamPixel points[3],
+                        TeamPixel *near_mid, int *element, int *stage)
+{
+    if (element) {
+        *element = -1;
+    }
+    if (stage) {
+        *stage = -1;
+    }
+    if (near_mid) {
+        *near_mid = (TeamPixel){-1, -1};
+    }
+    if (points) {
         points[0] = points[1] = points[2] = (TeamPixel){-1, -1};
-        if (near_mid != 0) {
-            *near_mid = (TeamPixel){-1, -1};
+    }
+
+    if (!frame || !frame->pixels || frame->width != APP_WIDTH ||
+        frame->height != APP_HEIGHT || frame->stride < frame->width) {
+        return false;
+    }
+
+    source_frame = frame;
+    reset_points();
+    reset_XY();
+    lx = ly = rx = ry = -1;
+
+    int thre = GetThre(10);
+    mybinary(thre);
+    mypadding(2);
+    if (find_start(SCUT_IMAGE_H - 3, 10)) {
+        forward(6, 6);
+        get_first_point();
+
+        get_line_seg_dir(0);
+        get_line_seg_dir_compact(2);
+
+        analyze();
+        update_info();
+        make_final_line(first_point_x, first_point_y);
+        if (final_statics <= 5) {
+            /* 没形成可用中线：本帧不算"重新寻到线"，沿用上一帧的点 */
+            is_have_line = 0;
+            set_ppoints(near_mid);
+        } else {
+            is_have_line = 1;
+            pred_points(preview_px, near_mid);
+            get_ppoints(near_mid);
+        }
+    } else {
+        /* 找不到起点：清掉本帧巡线结果，元素状态回到普通，沿用上一帧的点 */
+        reset_points();
+        reset_first_bends();
+        state = 0;
+        is_have_line = 0;
+        set_ppoints(near_mid);
+    }
+
+    publish_control_line();
+
+    if (is_have_line == 0 && !reuse_last_line(near_mid)) {
+        /* 还没有任何成功寻线的结果，没有状态可以保持 */
+        if (element) {
+            *element = -1;
+        }
+        if (stage) {
+            *stage = -1;
         }
         return false;
     }
-    *element=restate;
-    *stage=is_have_line;
-    points[0]=(TeamPixel){first_point_x,first_point_y};
-    points[1]=(TeamPixel){X1,Y1};
-    points[2]=(TeamPixel){X2,Y2};
+
+    if (element) {
+        *element = element_code(state);
+    }
+    if (stage) {
+        *stage = is_have_line;
+    }
+    if (points) {
+        points[0] = (TeamPixel){first_point_x, first_point_y};
+        points[1] = (TeamPixel){X1, Y1};
+        points[2] = (TeamPixel){X2, Y2};
+    }
     return true;
 }
 

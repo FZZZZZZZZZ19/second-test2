@@ -4,11 +4,31 @@
 #include "vision_control.h"
 
 typedef struct { int x, y; } TeamPixel;
+
+/* 视觉 -> 电控：每帧返回 final_line 的前 TEAM_VISION_LINE_POINTS 个点，
+ * 点数不足时返回实际个数（最多 50 个），不补无效点。 */
+#define TEAM_VISION_LINE_POINTS 50
+
+typedef struct {
+    uint8_t x, y;   /* 原图像素坐标，x∈[0,187]、y∈[0,119] */
+} TeamLinePoint;
+
+typedef struct {
+    uint32_t frame_id, capture_ms;   /* 这些点所属的帧 */
+    uint8_t count;                   /* 1..50；0 表示没有可用点 */
+    uint8_t element;                 /* 元素编码：0 普通 / 1 十字 / 2 三岔 */
+    bool fresh;                      /* true=本帧重新寻到线；false=沿用上一帧 */
+    TeamLinePoint point[TEAM_VISION_LINE_POINTS];
+} TeamVisionLine;
+
 void team_vision_reset(void);
 bool team_vision_points(const FrameView *frame, int preview_px, TeamPixel points[3],
                         TeamPixel *near_mid, int *element, int *stage);
-/* Centreline of the latest freshly traced frame as x,y pixel pairs (no copy); NULL if the last
- * frame reused a cached line. The view is valid until the next team_vision_points() call. */
+/* 电控读取入口：final_line 的前 50 个点（不够就返回实际个数）。 */
+const TeamVisionLine *team_vision_line(void);
+/* V2.0 纯跟踪链路：最近一帧新寻到的中线，x,y 像素对，从近到远；
+ * 本帧沿用旧线时返回 NULL（此时中线属于更早的帧）。视图在下一次
+ * team_vision_points() 前有效。 */
 const int16_t *team_vision_path(int *count);
 /* Adapter: one camera frame to a ground-plane path for the controller (team_vision.c). */
 bool team_vision_step(const FrameView *frame, const AppParam *params, uint32_t session,
