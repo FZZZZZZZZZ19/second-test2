@@ -5,10 +5,9 @@
 /* The teammate's tracer still derives its own look-ahead points from this; control ignores them. */
 #define TRACER_PREVIEW_PX 65
 
-static void mark(VisionPoint *dst, const int16_t *xy, int index) {
-    int u = xy[2 * index], v = xy[2 * index + 1];
-    if (u >= 0 && u < (int)APP_WIDTH && v >= 0 && v < (int)APP_HEIGHT)
-        *dst = (VisionPoint){(uint8_t)u, (uint8_t)v};
+/* Preview marks: the start, middle and end of the centreline control is following. */
+static void mark(VisionPoint *dst, const TeamLinePoint *pts, unsigned index) {
+    *dst = (VisionPoint){pts[index].x, pts[index].y};
 }
 
 bool team_vision_step(const FrameView *frame, const AppParam *params, uint32_t session,
@@ -30,18 +29,18 @@ bool team_vision_step(const FrameView *frame, const AppParam *params, uint32_t s
         out->element_debug = (VisionElementDebug){(uint8_t)element, (uint8_t)stage, true};
     if (!has_line)
         return false;
-    int count = 0;
-    const int16_t *line = team_vision_path(&count);
-    if (!line) { /* the tracer lost the line and kept its last one */
+    /* The published line is only this frame's when `fresh`; otherwise the tracer kept an older one. */
+    const TeamVisionLine *line = team_vision_line();
+    if (!line->fresh) {
         out->reused_path = true;
         return false;
     }
-    if (!path_ground_build(params, line, count, out))
+    if (line->count < 3 || !path_ground_build(params, line->point, line->count, out))
         return false;
     if (preview) {
-        mark(&preview[0], line, 0);
-        mark(&preview[1], line, count / 2);
-        mark(&preview[2], line, count - 1);
+        mark(&preview[0], line->point, 0);
+        mark(&preview[1], line->point, line->count / 2);
+        mark(&preview[2], line->point, line->count - 1);
     }
     out->valid = true;
     return true;

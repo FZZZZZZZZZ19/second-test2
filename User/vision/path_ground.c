@@ -2,6 +2,7 @@
 #include "path_ground.h"
 #include <math.h>
 #include <string.h>
+
 /* A gap this large between neighbouring pixels means the contour jumped to another line. */
 #define MAX_GAP_M 0.15f
 #define MAX_FIRST_GAP_M 0.50f
@@ -16,8 +17,8 @@ static bool project(const AppParam *p, float u, float v, float *x, float *z) {
     return isfinite(*x) && isfinite(*z);
 }
 
-bool path_ground_build(const AppParam *p, const int16_t *xy, int count, VisionOutput *out) {
-    if (!p || !xy || !out || count < 2)
+bool path_ground_build(const AppParam *p, const TeamLinePoint *pts, unsigned count, VisionOutput *out) {
+    if (!p || !pts || !out || count < 2)
         return false;
     float h[] = {p->ground_h0, p->ground_h1, p->ground_h2, p->ground_h3,
                  p->ground_h4, p->ground_h5, p->ground_h6, p->ground_h7};
@@ -33,11 +34,12 @@ bool path_ground_build(const AppParam *p, const int16_t *xy, int count, VisionOu
     unsigned n = 1;
     float prev_x = 0, prev_z = 0, remaining = VISION_PATH_STEP_M;
     bool first = true;
-    for (int i = 0; i < count && n < VISION_PATH_MAX; i++) {
+    for (unsigned i = 0; i < count && n < VISION_PATH_MAX; i++) {
         float qx, qz;
-        int u = xy[2 * i], v = xy[2 * i + 1];
-        if (u < 0 || u >= (int)APP_WIDTH || v < 0 || v >= (int)APP_HEIGHT ||
-            !project(p, (float)u, (float)v, &qx, &qz))
+        /* Published points are uint8 and already inside the image, but keep the bounds check: the
+         * projection must never see a pixel the calibration was not made for. */
+        unsigned u = pts[i].x, v = pts[i].y;
+        if (u >= APP_WIDTH || v >= APP_HEIGHT || !project(p, (float)u, (float)v, &qx, &qz))
             continue;
         float seg = hypotf(qx - prev_x, qz - prev_z);
         if (seg < 1e-4f)

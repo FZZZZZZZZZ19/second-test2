@@ -16,11 +16,11 @@ static AppParam params(void) {
 
 int main(void) {
     AppParam p = params();
-    int16_t xy[2 * 120];
+    TeamLinePoint xy[120];
     VisionOutput out;
 
     /* A vertical stripe at u=94 from the bottom row to the top. */
-    for (int i = 0; i < 120; i++) { xy[2 * i] = 94; xy[2 * i + 1] = (int16_t)(119 - i); }
+    for (unsigned i = 0; i < 120; i++) { xy[i].x = 94; xy[i].y = (uint8_t)(119 - i); }
     memset(&out, 0, sizeof out);
     assert(path_ground_build(&p, xy, 120, &out));
     float far_z = .65f - VISION_FORWARD_OFFSET_M;            /* v = 0 */
@@ -33,29 +33,28 @@ int main(void) {
     }
 
     /* A stripe right of the car lands at positive x (right positive). */
-    for (int i = 0; i < 120; i++) { xy[2 * i] = 134; xy[2 * i + 1] = (int16_t)(119 - i); }
+    for (unsigned i = 0; i < 120; i++) xy[i].x = 134;
     assert(path_ground_build(&p, xy, 120, &out));
     assert(out.path_x[out.path_count - 1] > .03f);
-    for (int i = 0; i < 120; i++) xy[2 * i] = 54;
+    for (unsigned i = 0; i < 120; i++) xy[i].x = 54;
     assert(path_ground_build(&p, xy, 120, &out));
     assert(out.path_x[out.path_count - 1] < -.03f);
 
     /* A jump to another contour ends the path at the jump (here after 60 rows = 0.3 m). */
-    for (int i = 0; i < 60; i++) { xy[2 * i] = 94; xy[2 * i + 1] = (int16_t)(119 - i); }
-    for (int i = 60; i < 120; i++) { xy[2 * i] = 94; xy[2 * i + 1] = (int16_t)(119 - i - 0); }
-    xy[2 * 60 + 1] = 0; /* the 61st point is 60 rows (0.3 m) away from the 60th */
-    for (int i = 61; i < 120; i++) xy[2 * i + 1] = 0;
+    for (unsigned i = 0; i < 120; i++) { xy[i].x = 94; xy[i].y = (uint8_t)(119 - i); }
+    for (unsigned i = 61; i < 120; i++) xy[i].y = 0;
+    xy[60].y = 0; /* the 61st point is 60 rows (0.3 m) away from the 60th */
     assert(path_ground_build(&p, xy, 120, &out));
     float last_z = out.path_z[out.path_count - 1];
     assert(last_z > .25f && last_z < .32f);
 
-    /* Points outside the frame are skipped, not clamped. */
-    for (int i = 0; i < 120; i++) { xy[2 * i] = 94; xy[2 * i + 1] = (int16_t)(119 - i); }
-    xy[0] = -3; xy[2] = 500;
+    /* Points outside the frame are skipped, not clamped (uint8 can still exceed the 188 px width). */
+    for (unsigned i = 0; i < 120; i++) { xy[i].x = 94; xy[i].y = (uint8_t)(119 - i); }
+    xy[0].x = 200; xy[2].x = 255;
     assert(path_ground_build(&p, xy, 120, &out) && out.path_count >= 20);
 
     /* Failures: too short, bad calibration, bad input. */
-    for (int i = 0; i < 4; i++) { xy[2 * i] = 94; xy[2 * i + 1] = (int16_t)(119 - i); }
+    for (unsigned i = 0; i < 4; i++) { xy[i].x = 94; xy[i].y = (uint8_t)(119 - i); }
     assert(!path_ground_build(&p, xy, 4, &out));
     AppParam bad = params();
     memset(&bad.ground_h0, 0, 8 * sizeof(float));
