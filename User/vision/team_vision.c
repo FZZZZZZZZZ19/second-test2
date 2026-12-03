@@ -1,3 +1,18 @@
+/*
+ * 视觉接入层：把 A_vision/vision_all.c 的识别结果接到电控协议上。
+ *
+ * 电控接口（本版修改点）：
+ *   - 识别结果的中线是 vision_all.c 里的 final_line[]；
+ *   - team_vision_step() 每处理一帧，vision_all.c 已把
+ *     final_line 的前 TEAM_VISION_LINE_POINTS(50) 个点发布到
+ *     team_vision_line()（点数不足就返回实际个数，不补无效点）；
+ *   - 电控直接读 team_vision_line()->point[]/count/fresh 即可拿到这 50 个点；
+ *   - VisionOutput 仍由同一条 final_line 上的近、中、远三个采样点投影得到，
+ *     供当前 control/path_control.c 继续使用，保持原有控制链路不变。
+ *
+ * 元素编码沿用 V1.8 的 0..6；vision_all.c 已把参考实现的
+ * 0=普通 / 1=三岔 / 2=十字 映射成 0=普通 / 2=三岔 / 1=十字。
+ */
 #include "A_vision/vision_all.h"
 #include "vision_api.h"
 

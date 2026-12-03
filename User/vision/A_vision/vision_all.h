@@ -4,9 +4,28 @@
 #include "vision_control.h"
 
 typedef struct { int x, y; } TeamPixel;
+
+/* 视觉 -> 电控：每帧返回 final_line 的前 TEAM_VISION_LINE_POINTS 个点，
+ * 点数不足时返回实际个数（最多 50 个），不补无效点。 */
+#define TEAM_VISION_LINE_POINTS 50
+
+typedef struct {
+    uint8_t x, y;   /* 原图像素坐标，x∈[0,187]、y∈[0,119] */
+} TeamLinePoint;
+
+typedef struct {
+    uint32_t frame_id, capture_ms;   /* 这些点所属的帧 */
+    uint8_t count;                   /* 1..50；0 表示没有可用点 */
+    uint8_t element;                 /* 元素编码：0 普通 / 1 十字 / 2 三岔 */
+    bool fresh;                      /* true=本帧重新寻到线；false=沿用上一帧 */
+    TeamLinePoint point[TEAM_VISION_LINE_POINTS];
+} TeamVisionLine;
+
 void team_vision_reset(void);
 bool team_vision_points(const FrameView *frame, int preview_px, TeamPixel points[3],
                         TeamPixel *near_mid, int *element, int *stage);
+/* 电控读取入口：final_line 的前 50 个点（不够就返回实际个数）。 */
+const TeamVisionLine *team_vision_line(void);
 bool team_vision_step(const FrameView *frame, const AppParam *params, uint32_t session,
                       VisionOutput *out, VisionPoint preview[3]);
 #endif
