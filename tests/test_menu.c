@@ -132,7 +132,9 @@ int main(void) {
     assert(edit_field(&m, &p, "VOFA target m/s", "0.2") && fabsf(p.debug_speed_mps - .2f) < 1e-6f);
     assert(!edit_field(&m, &p, "tune time s", "0.1") && !edit_field(&m, &p, "tune time s", "99"));
     assert(edit_field(&m, &p, "tune time s", "15") && p.tune_duration_s == 15);
-    assert(!edit_field(&m, &p, "yaw Kp", "3") && edit_field(&m, &p, "yaw Ki", "1"));
+    assert(!edit_field(&m, &p, "yaw Kp", "25") && edit_field(&m, &p, "yaw Kp", "8") && p.yaw_kp == 8);
+    assert(edit_field(&m, &p, "yaw Ki", "1"));
+    p.yaw_kp = APP_YAW_KP_DEFAULT;
     assert(param_valid(&p));
     way(&m, 3);
 

@@ -7,7 +7,9 @@
 #define APP_GYRO_CAL_SAMPLES 800u
 #define APP_YAW_KP_DEFAULT .20f
 #define APP_YAW_KI_DEFAULT .50f
-#define APP_YAW_GAIN_MAX 2.50f
+#define APP_YAW_GAIN_MAX 20.0f
+#define APP_YAW_CORR_MAX_RADPS 6.0f   /* yaw loop correction on top of the target, +-rad/s */
+#define APP_YAW_INTEGRAL_MAX_RADPS 2.0f /* yaw loop integral limit, +-rad/s */
 /* Speed and steering limits that are not worth a menu entry. */
 #define APP_MAX_SPEED_MPS 5.0f
 #define APP_INNER_RATIO 0.10f      /* slowest wheel keeps at least this share of the common speed */

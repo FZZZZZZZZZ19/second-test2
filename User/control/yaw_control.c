@@ -46,14 +46,14 @@ bool yaw_control_step(float *integral, const AppParam *p, float target, float me
     float error = target - measured;
     float inc = p->yaw_ki * error * dt;
     float proportional = p->yaw_kp * error;
-    float candidate = app_clamp(*integral + inc, -.5f, .5f);
+    float candidate = app_clamp(*integral + inc, -APP_YAW_INTEGRAL_MAX_RADPS, APP_YAW_INTEGRAL_MAX_RADPS);
     float correction = proportional + candidate;
     if (!isfinite(correction) || !isfinite(inc))
         return false;
     bool unwinding = fabsf(candidate) < fabsf(*integral);
     if ((!planner_limited || unwinding) &&
-        !((correction > 2 && inc > 0) || (correction < -2 && inc < 0)))
+        !((correction > APP_YAW_CORR_MAX_RADPS && inc > 0) || (correction < -APP_YAW_CORR_MAX_RADPS && inc < 0)))
         *integral = candidate;
-    *command = target + app_clamp(proportional + *integral, -2, 2);
+    *command = target + app_clamp(proportional + *integral, -APP_YAW_CORR_MAX_RADPS, APP_YAW_CORR_MAX_RADPS);
     return isfinite(*command);
 }
