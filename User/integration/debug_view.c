@@ -269,7 +269,10 @@ void debug_view_poll(const ControlSnapshot *s) {
         }
     }
     action(a, s);
-    if (vofa_enabled && now - last_vofa >= 20) {
+    /* VOFA also streams while a start / track tune run is following the path: target vs measured wheel
+     * speed shows whether jitter comes from the command (targets) or from the wheel loop (measured). */
+    bool stream = vofa_enabled || (tune_active && s->mode == RUN_TUNE_RUNNING);
+    if (stream && now - last_vofa >= 20) {
         last_vofa = now;
         uint8_t packet[20]; vofa_pack(s, packet);
         uart_write_buffer(UART_3, packet, sizeof packet);

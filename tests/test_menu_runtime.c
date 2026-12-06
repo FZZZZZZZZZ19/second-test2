@@ -140,6 +140,12 @@ int main(void) {
     follow(200, -3.0f, 1.0f);
     assert(output.targets.left_mps < output.targets.right_mps);
     assert(output.omega_command_radps == output.omega_target_radps); /* no yaw loop: pass through */
+    /* The turn command is low-passed: a frame-to-frame curvature step cannot step the wheel targets. */
+    publish(3.0f, 1.0f);
+    tick(0);
+    assert(output.omega_target_radps > -.1f);                       /* one tick cannot flip it */
+    follow(200, 3.0f, 1.0f);
+    assert(fabsf(output.omega_target_radps + 3.0f) < .05f);          /* settled after ~15 ms */
 
     /* A hard turn at a low planned speed: the inner wheel stops (never reverses), the outer one speeds up. */
     follow(300, 20.0f, .4f);
@@ -255,7 +261,14 @@ int main(void) {
     start_run(0, 1.0f);
     follow(20, 0, 1.0f);
     feedback.valid = false;
+    follow(APP_ENCODER_BAD_TICKS, 0, 1.0f);                             /* one spike or a few: keep running */
+    assert(output.mode == RUN_TUNE_RUNNING);
+    feedback.valid = true;
     follow(1, 0, 1.0f);
+    feedback.valid = false;
+    follow(APP_ENCODER_BAD_TICKS, 0, 1.0f);                             /* the count restarts after a good tick */
+    assert(output.mode == RUN_TUNE_RUNNING);
+    follow(1, 0, 1.0f);                                                 /* one more in a row: really lost */
     assert(output.mode == RUN_FAULT && output.reason == STOP_ENCODER);
 
     /* A late control tick is a fault. */

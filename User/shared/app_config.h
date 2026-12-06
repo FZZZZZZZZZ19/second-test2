@@ -19,6 +19,7 @@
 #define APP_TURN_KAPPA_HI 8.0f     /* at and above it the turn rate uses the boosted turning speed */
 #define APP_TURN_BOOST_RATIO 0.6f  /* turning speed for the turn rate, as a share of max speed */
 #define APP_TURN_OUTER_RATIO 1.5f  /* fast-wheel ceiling in a turn, as a multiple of max speed */
+#define APP_TURN_LPF_S 0.015f      /* low-pass on the turn command; curvature is only updated once per frame */
 /* Steering refinements around the pure-pursuit curvature. */
 #define APP_STEER_KD_DEFAULT_S 0.03f   /* curvature derivative gain, seconds (AuTop-style PD, D part) */
 #define APP_STEER_D_TAU_S 0.05f        /* low-pass time constant of the frame-to-frame derivative */
@@ -40,6 +41,7 @@
 #define APP_LOST_SLOW_MS 100u      /* a loss shorter than this keeps the planned speed */
 #define APP_LOST_STOP_MS 1500u     /* no fresh path for this long: stop and wait for the line */
 #define APP_CONTROL_PERIOD_MS 5u
+#define APP_ENCODER_BAD_TICKS 3u   /* a run tolerates this many invalid encoder ticks in a row (one raw 5 ms speed spike) */
 #define APP_WIDTH 188u
 #define APP_HEIGHT 120u
 #define APP_ENABLE_TFT 1

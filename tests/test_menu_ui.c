@@ -102,6 +102,7 @@ int main(void) {
     assert(capture && requests==0);
     s.mode=RUN_TUNE_RUNNING; s.speed_plan_mps=1.0f; poll(100);
     assert_text_row(0,"run 1.000m/s",false);
+    unsigned run_packets=packets; poll(25); assert(packets>run_packets); /* a run streams VOFA too */
     mt9v03x_image[0][0]=11; mt9v03x_image[119][187]=59;
     mt9v03x_image[0][29]=255; mt9v03x_image[0][30]=17;
     mt9v03x_image[0][157]=23; mt9v03x_image[0][158]=255;
