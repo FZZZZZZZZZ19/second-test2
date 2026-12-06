@@ -1935,7 +1935,7 @@ bool team_vision_points(const FrameView *frame, int preview_px, TeamPixel points
     reset_XY();
     lx = ly = rx = ry = -1;
 
-    int thre = GetThre(10);
+    int thre = GetThre(20);
     mybinary(thre);
     mypadding(2);
     if (find_start(SCUT_IMAGE_H - 3, 10)) {
