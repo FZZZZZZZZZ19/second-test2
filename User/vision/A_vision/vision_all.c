@@ -102,7 +102,7 @@ static int px1 = -1, px2 = -1, px3 = -1, py1 = -1, py2 = -1, py3 = -1;
 /* 本帧是否重新寻到可用中线：1=新线 0=沿用上一帧。 */
 static int is_have_line = 0;
 
-/* 电控接口：本帧 final_line 的前 120 个点。 */
+/* 电控接口：本帧 final_line 的前 100 个点。 */
 static TeamVisionLine control_line;
 
 /* ---------------- 阈值与二值化 ---------------- */
@@ -1869,7 +1869,7 @@ static void publish_control_line(void)
 }
 
 /**
- * @brief 本次 final_line 的前 120 个点（电控读取入口）。
+ * @brief 本次 final_line 的前 100 个点（电控读取入口）。
  * @return 只读结构指针；count=0 表示没有可用点。
  */
 const TeamVisionLine *team_vision_line(void)
