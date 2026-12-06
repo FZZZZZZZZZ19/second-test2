@@ -19,7 +19,7 @@
 #define APP_TURN_KAPPA_HI 8.0f     /* at and above it the turn rate uses the boosted turning speed */
 #define APP_TURN_BOOST_RATIO 0.6f  /* turning speed for the turn rate, as a share of max speed */
 #define APP_TURN_OUTER_RATIO 1.5f  /* fast-wheel ceiling in a turn, as a multiple of max speed */
-#define APP_TURN_LPF_S 0.080f      /* low-pass on the turn command; increased on request (adds turn delay) */
+#define APP_TURN_LPF_S 0.040f      /* low-pass on the turn command; 15 ms left medium-frequency wobble */
 /* Steering refinements around the pure-pursuit curvature. */
 #define APP_STEER_KD_DEFAULT_S 0.03f   /* curvature derivative gain, seconds (AuTop-style PD, D part) */
 #define APP_STEER_D_TAU_S 0.05f        /* low-pass time constant of the frame-to-frame derivative */
