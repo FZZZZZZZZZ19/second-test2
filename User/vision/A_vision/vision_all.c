@@ -1722,8 +1722,8 @@ static void fill_four_way(void)
 
     if (group_index >= 0) {
         int is_nishishen = -1;
-
-        offset_dir = group_side_type(group_index);
+        if(offset_dir == -1)
+            offset_dir = group_side_type(group_index);
         if (offset_dir == 0 || offset_dir == 3 || offset_dir == 4) {
             is_nishishen = 1;
         } else if (offset_dir == 1 || offset_dir == 2) {
@@ -1783,9 +1783,8 @@ static void fill_four_way(void)
 static void update_info(void)
 {
     can_retrace = 0;
-    offset_dir = -1;
     if (state == 0) {
-        fill_none();
+        offset_dir = -1;fill_none();
     } else if (state == 1) {
         fill_three_way(LR, 6);
     } else if (state == 2) {
