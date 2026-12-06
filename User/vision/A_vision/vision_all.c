@@ -37,7 +37,7 @@ enum { MAX_STEP = (SCUT_IMAGE_H + SCUT_IMAGE_W), LINE_LENGTH = 200 };
 _Static_assert(TEAM_VISION_LINE_POINTS <= 255, "count is uint8_t");
 _Static_assert(MAX_STEP < 65535, "line indices are int16_t");
 
-#define LINE_SEG_STEP   10
+#define LINE_SEG_STEP   12
 #define LINE_SEG_MAX    50
 #define LINE_COMPACT_N  10
 
