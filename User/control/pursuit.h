@@ -11,7 +11,7 @@ typedef struct {
 bool pursuit_step(const VisionOutput *v, const AppParam *p, float speed_now, PursuitOutput *out);
 /* Curvature of the circle that passes through the origin, tangent to +z, and the aim point. */
 float pursuit_curvature(float aim_x, float aim_z);
-/* Largest curvature the wheels can follow: the slow wheel keeps APP_INNER_RATIO of the common speed. */
+/* Curvature ceiling (APP_KAPPA_MAX). The turn rate is limited by the fast wheel in motion_plan, not here. */
 float pursuit_curvature_limit(const AppParam *p);
 
 /* Frame-to-frame derivative of the aim curvature (the D part of a steering PD). One update per

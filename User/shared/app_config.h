@@ -12,7 +12,7 @@
 #define APP_YAW_INTEGRAL_MAX_RADPS 2.0f /* yaw loop integral limit, +-rad/s */
 /* Speed and steering limits that are not worth a menu entry. */
 #define APP_MAX_SPEED_MPS 5.0f
-#define APP_INNER_RATIO 0.10f      /* slowest wheel keeps at least this share of the common speed */
+#define APP_KAPPA_MAX 30.0f        /* curvature ceiling, 1/m (r = 3.3 cm: effectively a pivot about the slow wheel) */
 #define APP_YAW_SLEW_RADPS2 80.0f  /* shock protection only; pure pursuit is smooth */
 /* Steering refinements around the pure-pursuit curvature. */
 #define APP_STEER_KD_DEFAULT_S 0.03f   /* curvature derivative gain, seconds (AuTop-style PD, D part) */

@@ -267,7 +267,7 @@ void app_control_tick_isr(void) {
                             : fmaxf(g_app_param.speed_min_mps, last_track_speed * APP_LOST_SPEED_RATIO);
             }
             /* The wheels follow the arc at the speed the plan is commanding now. */
-            float omega = -fmaxf(.5f * (plan.left + plan.right), 0) * curvature;
+            float omega = -fmaxf(plan.speed, 0) * curvature;
             bool ok = true;
             StopReason failure = STOP_NONFINITE;
             status.omega_target_radps = omega;

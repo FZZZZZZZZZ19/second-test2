@@ -41,12 +41,31 @@ int main(void) {
     assert(fabsf(.5f * (t.left_mps + t.right_mps) - 1) < 1e-4f);
     assert(fabsf(t.model_omega_radps - 2.0f) < 1e-3f);
 
-    /* A turn rate beyond the inner-wheel limit keeps the slow wheel moving (never pivots). */
+    /* Beyond 2v/b the slow wheel stops at 0 (never reverses) and the fast wheel carries w*b, capped at max speed. */
+    MotionPlanState pv = {0};
+    p.speed_max_mps = 1.0f;
     for (int i = 0; i < 400; i++)
-        assert(motion_plan_step(&s, &p, 1.0f, 50.0f, dt, &t));
-    assert(t.limited);
-    assert(t.left_mps >= APP_INNER_RATIO * 1.0f - 1e-4f);
-    assert(fabsf(t.right_mps - (2 - t.left_mps)) < 1e-3f);
+        assert(motion_plan_step(&pv, &p, .4f, 50.0f, dt, &t));
+    assert(t.limited && t.left_mps == 0);
+    assert(fabsf(t.right_mps - p.speed_max_mps) < 1e-4f);                 /* fast wheel at the cap */
+    assert(fabsf(pv.omega - p.speed_max_mps / b) < 1e-3f);                /* w = cap / b, 6 rad/s here */
+    assert(fabsf(pv.speed - .4f) < 1e-5f);                                /* the common speed is not inflated */
+    assert(fabsf(t.model_omega_radps - pv.omega) < 1e-3f);
+    /* A request below the cap is met exactly while the slow wheel is stopped: w=5 -> right = 5*b. */
+    for (int i = 0; i < 400; i++)
+        assert(motion_plan_step(&pv, &p, .4f, 5.0f, dt, &t));
+    assert(t.left_mps == 0 && fabsf(t.right_mps - 5.0f * b) < 1e-4f && fabsf(t.model_omega_radps - 5.0f) < 1e-3f);
+    /* Back to straight: the speed returns to v, not to the pivot's wheel average. */
+    for (int i = 0; i < 400; i++)
+        assert(motion_plan_step(&pv, &p, .4f, 0, dt, &t));
+    assert(fabsf(t.left_mps - .4f) < 1e-4f && fabsf(t.right_mps - .4f) < 1e-4f);
+    /* The cap follows max speed: 2.8 m/s allows ~16.8 rad/s. */
+    p.speed_max_mps = 2.8f;
+    MotionPlanState fast = {0};
+    for (int i = 0; i < 800; i++)
+        assert(motion_plan_step(&fast, &p, .5f, 50.0f, dt, &t));
+    assert(fabsf(fast.omega - 2.8f / b) < 1e-2f && t.left_mps == 0);
+    p.speed_max_mps = 1.0f;
 
     /* The turn rate cannot jump faster than the shock limit. */
     MotionPlanState f = {0};

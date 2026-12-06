@@ -13,8 +13,8 @@ float pursuit_curvature(float aim_x, float aim_z) {
 }
 
 float pursuit_curvature_limit(const AppParam *p) {
-    float b = param_track(p);
-    return b > 0 ? 2 * (1 - APP_INNER_RATIO) / b : 10.0f;
+    (void)p;
+    return APP_KAPPA_MAX;
 }
 
 /* Point at arc length `dist` along the smoothed path (ss/sx/sz already filled for n samples). */

@@ -91,5 +91,6 @@ typedef struct {
 } SpeedPiState;
 typedef struct {
     float left, right, omega;
+    float speed; /* common speed after the accel/decel ramp; not the wheel average once a wheel is held at 0 */
 } MotionPlanState;
 #endif

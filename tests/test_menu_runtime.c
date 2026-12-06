@@ -141,6 +141,15 @@ int main(void) {
     assert(output.targets.left_mps < output.targets.right_mps);
     assert(output.omega_command_radps == output.omega_target_radps); /* no yaw loop: pass through */
 
+    /* A hard turn at a low planned speed: the inner wheel stops (never reverses), the outer one speeds up. */
+    follow(300, 20.0f, .4f);
+    assert(output.targets.right_mps == 0 && output.targets.left_mps > .4f);
+    assert(output.targets.left_mps <= g_app_param.speed_max_mps + 1e-4f);
+    assert(fabsf(output.targets.model_v_mps - .5f * output.targets.left_mps) < 1e-4f && output.duty[1] >= 0);
+    follow(300, 0, 1.0f);
+    assert(fabsf(output.targets.left_mps - 1) < .01f && fabsf(output.targets.right_mps - 1) < .01f);
+    follow(200, -3.0f, 1.0f);
+
     /* Lost line: keep the arc, fade it to straight over APP_LOST_HOLD_M of travel. */
     follow(100, 2.0f, 1.0f);
     float k_before = output.curvature_cmd;

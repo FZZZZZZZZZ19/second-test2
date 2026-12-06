@@ -12,11 +12,11 @@ bool motion_plan_step(MotionPlanState *s, const AppParam *p, float speed, float 
         dt <= 0 || dt > .05f || !isfinite(s->left) || !isfinite(s->right) || !isfinite(s->omega))
         return false;
     float target = app_clamp(speed, 0, APP_MAX_SPEED_MPS);
-    float oldv = (s->left + s->right) * .5f;
-    float v = app_clamp(target, oldv - p->decel_mps2 * dt, oldv + p->accel_mps2 * dt);
+    float v = app_clamp(target, s->speed - p->decel_mps2 * dt, s->speed + p->accel_mps2 * dt);
     v = fmaxf(v, 0);
-    /* The slow wheel keeps APP_INNER_RATIO of v, so the car never pivots. */
-    float wlim = 2 * (1 - APP_INNER_RATIO) * v / b;
+    /* The fast wheel may reach max speed (or v if that is higher). Past 2v/b the slow wheel would have to
+     * reverse; it stops at 0 instead and the fast wheel takes the whole difference: w*b. */
+    float wlim = fmaxf(p->speed_max_mps, v) / b;
     float w = app_clamp(omega, -wlim, wlim);
     w = app_clamp(w, s->omega - APP_YAW_SLEW_RADPS2 * dt, s->omega + APP_YAW_SLEW_RADPS2 * dt);
     w = app_clamp(w, -wlim, wlim);
@@ -24,13 +24,17 @@ bool motion_plan_step(MotionPlanState *s, const AppParam *p, float speed, float 
         v = 0;
         w = 0;
     }
-    float l = v - w * b * .5f, r = v + w * b * .5f, peak = fmaxf(l, r),
+    float l = v - w * b * .5f, r = v + w * b * .5f;
+    if (l < 0) { r -= l; l = 0; }
+    if (r < 0) { l -= r; r = 0; }
+    float peak = fmaxf(l, r),
           scale = peak > APP_MAX_SPEED_MPS ? APP_MAX_SPEED_MPS / peak : 1;
     l *= scale;
     r *= scale;
     s->left = fmaxf(0, l);
     s->right = fmaxf(0, r);
     s->omega = w;
+    s->speed = v;
     out->left_mps = s->left;
     out->right_mps = s->right;
     out->model_v_mps = (s->left + s->right) * .5f;

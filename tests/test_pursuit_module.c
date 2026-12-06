@@ -34,7 +34,7 @@ int main(void) {
     assert(fabsf(pursuit_curvature(.1f, .5f) - 2 * .1f / (.01f + .25f)) < 1e-6f);
     assert(pursuit_curvature(-.1f, .5f) < 0);
     assert(pursuit_curvature(0, 0) == 0);
-    assert(fabsf(pursuit_curvature_limit(&p) - 2 * (1 - APP_INNER_RATIO) / .1666f) < 1e-3f);
+    assert(pursuit_curvature_limit(&p) == APP_KAPPA_MAX);
 
     /* Straight path: no steering, full speed, the aim point sits base + gain*speed ahead. */
     make_path(&v, 40, 0, 0, 1);
