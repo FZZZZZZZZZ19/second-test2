@@ -14,9 +14,9 @@ bool motion_plan_step(MotionPlanState *s, const AppParam *p, float speed, float 
     float target = app_clamp(speed, 0, APP_MAX_SPEED_MPS);
     float v = app_clamp(target, s->speed - p->decel_mps2 * dt, s->speed + p->accel_mps2 * dt);
     v = fmaxf(v, 0);
-    /* The fast wheel may reach max speed (or v if that is higher). Past 2v/b the slow wheel would have to
-     * reverse; it stops at 0 instead and the fast wheel takes the whole difference: w*b. */
-    float wlim = fmaxf(p->speed_max_mps, v) / b;
+    /* The fast wheel may reach APP_TURN_OUTER_RATIO * max speed (or v if that is higher). Past 2v/b the slow
+     * wheel would have to reverse; it stops at 0 instead and the fast wheel takes the whole difference: w*b. */
+    float wlim = fmaxf(p->speed_max_mps * APP_TURN_OUTER_RATIO, v) / b;
     float w = app_clamp(omega, -wlim, wlim);
     w = app_clamp(w, s->omega - APP_YAW_SLEW_RADPS2 * dt, s->omega + APP_YAW_SLEW_RADPS2 * dt);
     w = app_clamp(w, -wlim, wlim);

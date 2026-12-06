@@ -12,6 +12,12 @@ float pursuit_curvature(float aim_x, float aim_z) {
     return d2 > 1e-6f ? 2 * aim_x / d2 : 0;
 }
 
+float pursuit_turn_speed(const AppParam *p, float v, float curvature) {
+    float s = app_clamp((fabsf(curvature) - APP_TURN_KAPPA_LO) / (APP_TURN_KAPPA_HI - APP_TURN_KAPPA_LO), 0, 1);
+    float boost = APP_TURN_BOOST_RATIO * p->speed_max_mps;
+    return v + (fmaxf(boost, v) - v) * s;
+}
+
 float pursuit_curvature_limit(const AppParam *p) {
     (void)p;
     return APP_KAPPA_MAX;

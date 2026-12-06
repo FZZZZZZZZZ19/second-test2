@@ -13,7 +13,12 @@
 /* Speed and steering limits that are not worth a menu entry. */
 #define APP_MAX_SPEED_MPS 5.0f
 #define APP_KAPPA_MAX 30.0f        /* curvature ceiling, 1/m (r = 3.3 cm: effectively a pivot about the slow wheel) */
-#define APP_YAW_SLEW_RADPS2 80.0f  /* shock protection only; pure pursuit is smooth */
+#define APP_YAW_SLEW_RADPS2 2000.0f /* effectively off: a hard turn needs its full turn rate at once */
+/* Hard turns: the slow wheel stops and the fast wheel jumps to a high speed. */
+#define APP_TURN_KAPPA_LO 3.0f     /* below this curvature the turn rate is v*kappa (follow the arc) */
+#define APP_TURN_KAPPA_HI 8.0f     /* at and above it the turn rate uses the boosted turning speed */
+#define APP_TURN_BOOST_RATIO 0.6f  /* turning speed for the turn rate, as a share of max speed */
+#define APP_TURN_OUTER_RATIO 1.5f  /* fast-wheel ceiling in a turn, as a multiple of max speed */
 /* Steering refinements around the pure-pursuit curvature. */
 #define APP_STEER_KD_DEFAULT_S 0.03f   /* curvature derivative gain, seconds (AuTop-style PD, D part) */
 #define APP_STEER_D_TAU_S 0.05f        /* low-pass time constant of the frame-to-frame derivative */
@@ -29,6 +34,8 @@
 #define APP_TUNE_FRAME_AGE_MS 150u
 #define APP_TUNE_RETRY_FRAMES 3u
 #define APP_LOST_HOLD_M 0.30f      /* keep the last arc this far, fading linearly to straight */
+#define APP_LOST_HOLD_FULL_MS 40u  /* ...and also in time: full hold for this long after the last good frame */
+#define APP_LOST_HOLD_FADE_MS 80u  /* ...then fading to straight over this long (a pivot covers little distance) */
 #define APP_LOST_SPEED_RATIO 0.6f  /* lost-line speed relative to the last planned speed */
 #define APP_LOST_SLOW_MS 100u      /* a loss shorter than this keeps the planned speed */
 #define APP_LOST_STOP_MS 1500u     /* no fresh path for this long: stop and wait for the line */

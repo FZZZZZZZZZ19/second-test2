@@ -261,13 +261,17 @@ void app_control_tick_isr(void) {
                 /* Keep the last arc, fading to straight over APP_LOST_HOLD_M of travel; slow down
                  * once the loss lasts: a few lost frames must not make the car chatter. */
                 float travelled = fmaxf(dist_now_m - good_dist_m, 0);
-                curvature = good.valid ? good.curvature_cmd * app_clamp(1 - travelled / APP_LOST_HOLD_M, 0, 1) : 0;
+                /* A pivot covers little distance but turns fast, so the hold also runs out in time. */
+                float held_ms = (float)status.vision_age_ms - (float)APP_LOST_HOLD_FULL_MS;
+                float time_fade = app_clamp(1 - held_ms / (float)APP_LOST_HOLD_FADE_MS, 0, 1);
+                curvature = good.valid ? good.curvature_cmd * time_fade *
+                                             app_clamp(1 - travelled / APP_LOST_HOLD_M, 0, 1) : 0;
                 speed = status.vision_age_ms <= APP_LOST_SLOW_MS
                             ? last_track_speed
                             : fmaxf(g_app_param.speed_min_mps, last_track_speed * APP_LOST_SPEED_RATIO);
             }
             /* The wheels follow the arc at the speed the plan is commanding now. */
-            float omega = -fmaxf(plan.speed, 0) * curvature;
+            float omega = -pursuit_turn_speed(&g_app_param, fmaxf(plan.speed, 0), curvature) * curvature;
             bool ok = true;
             StopReason failure = STOP_NONFINITE;
             status.omega_target_radps = omega;

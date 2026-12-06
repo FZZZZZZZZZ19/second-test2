@@ -41,14 +41,15 @@ int main(void) {
     assert(fabsf(.5f * (t.left_mps + t.right_mps) - 1) < 1e-4f);
     assert(fabsf(t.model_omega_radps - 2.0f) < 1e-3f);
 
-    /* Beyond 2v/b the slow wheel stops at 0 (never reverses) and the fast wheel carries w*b, capped at max speed. */
+    /* Beyond 2v/b the slow wheel stops at 0 (never reverses) and the fast wheel carries w*b, capped at 1.5x max speed. */
     MotionPlanState pv = {0};
     p.speed_max_mps = 1.0f;
     for (int i = 0; i < 400; i++)
         assert(motion_plan_step(&pv, &p, .4f, 50.0f, dt, &t));
     assert(t.limited && t.left_mps == 0);
-    assert(fabsf(t.right_mps - p.speed_max_mps) < 1e-4f);                 /* fast wheel at the cap */
-    assert(fabsf(pv.omega - p.speed_max_mps / b) < 1e-3f);                /* w = cap / b, 6 rad/s here */
+    float cap = p.speed_max_mps * APP_TURN_OUTER_RATIO;
+    assert(fabsf(t.right_mps - cap) < 1e-4f);                             /* fast wheel at the cap */
+    assert(fabsf(pv.omega - cap / b) < 1e-3f);                            /* w = cap / b, 9 rad/s here */
     assert(fabsf(pv.speed - .4f) < 1e-5f);                                /* the common speed is not inflated */
     assert(fabsf(t.model_omega_radps - pv.omega) < 1e-3f);
     /* A request below the cap is met exactly while the slow wheel is stopped: w=5 -> right = 5*b. */
@@ -59,12 +60,12 @@ int main(void) {
     for (int i = 0; i < 400; i++)
         assert(motion_plan_step(&pv, &p, .4f, 0, dt, &t));
     assert(fabsf(t.left_mps - .4f) < 1e-4f && fabsf(t.right_mps - .4f) < 1e-4f);
-    /* The cap follows max speed: 2.8 m/s allows ~16.8 rad/s. */
+    /* The cap follows max speed: 2.8 m/s allows 4.2 m/s on the fast wheel, ~25 rad/s. */
     p.speed_max_mps = 2.8f;
     MotionPlanState fast = {0};
     for (int i = 0; i < 800; i++)
         assert(motion_plan_step(&fast, &p, .5f, 50.0f, dt, &t));
-    assert(fabsf(fast.omega - 2.8f / b) < 1e-2f && t.left_mps == 0);
+    assert(fabsf(fast.omega - 2.8f * APP_TURN_OUTER_RATIO / b) < 1e-2f && t.left_mps == 0);
     p.speed_max_mps = 1.0f;
 
     /* The turn rate cannot jump faster than the shock limit. */
@@ -72,7 +73,7 @@ int main(void) {
     for (int i = 0; i < 400; i++)
         (void)motion_plan_step(&f, &p, 1.0f, 0, dt, &t);
     assert(motion_plan_step(&f, &p, 1.0f, 8.0f, dt, &t));
-    assert(fabsf(f.omega) <= APP_YAW_SLEW_RADPS2 * dt + 1e-6f);
+    assert(fabsf(f.omega - 8.0f) < 1e-4f && fabsf(f.omega) <= APP_YAW_SLEW_RADPS2 * dt + 1e-6f); /* no real slew limit */
 
     /* Speed ramps with accel / decel: 3 m/s2 for 0.1 s is 0.3 m/s. */
     MotionPlanState r = {0};

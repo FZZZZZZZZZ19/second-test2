@@ -144,7 +144,7 @@ int main(void) {
     /* A hard turn at a low planned speed: the inner wheel stops (never reverses), the outer one speeds up. */
     follow(300, 20.0f, .4f);
     assert(output.targets.right_mps == 0 && output.targets.left_mps > .4f);
-    assert(output.targets.left_mps <= g_app_param.speed_max_mps + 1e-4f);
+    assert(output.targets.left_mps <= g_app_param.speed_max_mps * APP_TURN_OUTER_RATIO + 1e-4f);
     assert(fabsf(output.targets.model_v_mps - .5f * output.targets.left_mps) < 1e-4f && output.duty[1] >= 0);
     follow(300, 0, 1.0f);
     assert(fabsf(output.targets.left_mps - 1) < .01f && fabsf(output.targets.right_mps - 1) < .01f);
@@ -167,6 +167,14 @@ int main(void) {
     ticks(APP_LOST_SLOW_MS / 5 + 2);
     assert(output.lost && fabsf(output.speed_plan_mps - fmaxf(g_app_param.speed_min_mps, .6f)) < 1e-4f);
     assert(output.mode == RUN_TUNE_RUNNING);
+    /* A pivot barely moves the car, so the held arc also runs out in time, without any wheel travel. */
+    follow(100, 6.0f, 1.0f);
+    publish_lost();
+    feedback.rolling_m[0] = feedback.rolling_m[1] = 0;
+    tick(0);
+    assert(output.lost && fabsf(output.curvature_cmd - 6.0f) < .5f);            /* inside the full-hold time */
+    ticks((APP_LOST_HOLD_FULL_MS + APP_LOST_HOLD_FADE_MS) / 5 + 6);
+    assert(output.lost && output.curvature_cmd == 0);                             /* gone, no distance needed */
     /* A fresh path ends the loss at once. */
     publish(1.0f, 0.8f);
     tick(0);

@@ -150,6 +150,14 @@ int main(void) {
     v.path_count = VISION_PATH_MAX + 1;
     assert(!pursuit_step(&v, &p, 0, &o));
     assert(!pursuit_step(NULL, &p, 0, &o) && !pursuit_step(&v, NULL, 0, &o) && !pursuit_step(&v, &p, 0, NULL));
+    /* Turning speed: the planned speed on gentle arcs, boosted toward 0.6 x max speed on sharp ones. */
+    param_defaults(&p);
+    assert(pursuit_turn_speed(&p, .4f, 0) == .4f && pursuit_turn_speed(&p, .4f, -APP_TURN_KAPPA_LO) == .4f);
+    assert(fabsf(pursuit_turn_speed(&p, .4f, APP_TURN_KAPPA_HI) - APP_TURN_BOOST_RATIO * p.speed_max_mps) < 1e-6f);
+    assert(pursuit_turn_speed(&p, .4f, -20) == pursuit_turn_speed(&p, .4f, 20));
+    float mid = pursuit_turn_speed(&p, .4f, .5f * (APP_TURN_KAPPA_LO + APP_TURN_KAPPA_HI));
+    assert(mid > .4f && mid < APP_TURN_BOOST_RATIO * p.speed_max_mps);
+    assert(pursuit_turn_speed(&p, 2.0f, 20) == 2.0f); /* never below the planned speed */
     puts("PASS: pure-pursuit curvature sign/magnitude, aim distance, corner/braking speed plan, refusals");
     return 0;
 }
