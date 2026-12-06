@@ -1341,6 +1341,29 @@ void fill_none_dir(void)
     target_statics = n;
 }
 
+int Y_lr = 0;
+
+/* 第一次进入 restate=2（左 Y）时记下基准时间；之后每次重新进入 restate=2，
+ * 若距基准时间超过 Y_FLIP_MS，就把传给 fill_Y_dir() 的 Y_lr 取反
+ * （0<->1），并把基准时间改成现在；没超过 10 s 时 Y_lr 保持不变。
+ * 时间用帧时间 capture_ms，uint32 相减可安全跨过回绕。 */
+#define Y_FLIP_MS 10000u
+static uint32_t y_ref_ms = 0;           /* 计时基准（帧时间 ms） */
+static int y_timed = 0;                 /* 是否已经记过第一次进入的时间 */
+static int last_restate = 0;            /* 上一帧的 restate，用于判断"进入" */
+
+static void y_enter(uint32_t now_ms)
+{
+    if (!y_timed) {
+        y_timed = 1;
+        y_ref_ms = now_ms;
+        return;
+    }
+    if ((uint32_t)(now_ms - y_ref_ms) > Y_FLIP_MS) {
+        Y_lr = (Y_lr == 0) ? 1 : 0;
+        y_ref_ms = now_ms;
+    }
+}
 
 void update_dir_info(void)
 {
@@ -1354,7 +1377,7 @@ void update_dir_info(void)
     }
     if(restate == 2)
     {
-        fill_Y_dir(0, Offset_x);
+        fill_Y_dir(Y_lr, Offset_x);
     }
     if(restate == 3)
     {
@@ -1366,7 +1389,7 @@ void update_dir_info(void)
     }
     if(restate == 5)
     {
-        fill_Y_dir(out_y_lr, Offset_x);
+        fill_Y_dir(Y_lr, Offset_x);
     }
     if(restate == 6)
     {
@@ -1580,6 +1603,10 @@ void team_vision_reset(void)
    reset_XY();
    LR = 0;
    out_y_lr = 0;
+   Y_lr = 0;
+   y_timed = 0;
+   y_ref_ms = 0;
+   last_restate = 0;
    final_statics = 0;
    memset(&control_line, 0, sizeof control_line);
 }
@@ -1630,6 +1657,10 @@ bool team_vision_points(const FrameView *frame, int preview_px, TeamPixel points
             l2 = l_seg_dir_pack[1];
             r2 = r_seg_dir_pack[1];
             analyze_dir();
+            if (restate == 2 && last_restate != 2) {
+                /* 进入左 Y：第一次开始计时，之后每次进入比较距基准是否超过 10 s */
+                y_enter(frame->capture_ms);
+            }
             update_dir_info();
             make_final_line(first_point_x, first_point_y);
             if (final_statics > 5) {
@@ -1654,9 +1685,11 @@ bool team_vision_points(const FrameView *frame, int preview_px, TeamPixel points
         get_ppoints(near_mid);
     } else if (!reuse_last_line(near_mid)) {
         /* 还没有任何成功寻线的结果，没有状态可以保持 */
+        last_restate = restate;
         publish_control_line();
         return false;
     }
+    last_restate = restate;
     publish_control_line();
     *element = restate;
     *stage = is_have_line;
