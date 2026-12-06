@@ -20,7 +20,6 @@ static volatile bool initialized, camera_ok;
 static GyroMeasurement gyro_latest;
 static float yaw_integral;
 static float omega_lpf;         /* the turn command actually sent; low-passed against frame-rate steps */
-static unsigned encoder_bad;    /* consecutive ticks with an invalid encoder reading */
 static SteerRate steer;         /* d(kappa)/dt over fresh frames: the damping term */
 static float good_gyro_angle;   /* gyro angle when `good` arrived */
 static float good_rot0;         /* rotation between capture and arrival: gyro rate * age */
@@ -44,7 +43,6 @@ void app_control_init(void) {
     memset(&plan, 0, sizeof(plan));
     yaw_integral = 0;
     omega_lpf = 0;
-    encoder_bad = 0;
     last_track_speed = 0;
     good_dist_m = 0;
     steer_rate_reset(&steer);
@@ -130,9 +128,8 @@ void app_control_tick_isr(void) {
         dt = .005f;
     }
     (void)side_encoder_sample(dt, now, &status.feedback);
-    /* One raw 5 ms speed spike must not stop a run: the wheel speeds keep their last good values meanwhile. */
-    encoder_bad = status.feedback.valid ? 0 : encoder_bad + 1;
-    const bool encoder_ok = status.feedback.valid || encoder_bad <= APP_ENCODER_BAD_TICKS;
+    /* No encoder-validity stop during a run (user request): the wheel speeds keep their last good values
+     * through a spike. Note that a real encoder loss leaves the speed loop flying blind. */
     const float dist_now_m = .5f * (status.feedback.rolling_m[0] + status.feedback.rolling_m[1]);
     MotionRequest incoming;
     app_exchange_read_motion(&incoming);
@@ -209,7 +206,6 @@ void app_control_tick_isr(void) {
             memset(&good, 0, sizeof(good));
         } else if (gyro_enabled && !gyro_ready) fault(STOP_GYRO);
         else if (!camera_ok) fault(STOP_CONFIG);
-        else if (!encoder_ok) fault(STOP_ENCODER);
         else if (status.mode == RUN_TUNE_WAIT) {
             bool retry = status.reason == STOP_VISION;
             bool stopped = fabsf(status.feedback.speed_mps[0]) < .03f &&
@@ -243,12 +239,10 @@ void app_control_tick_isr(void) {
         board_motor_write_en(SIDE_LEFT, debug_duty_ticks);
         board_motor_write_en(SIDE_RIGHT, debug_duty_ticks);
     } else if (status.mode == RUN_SPEED_DEBUG) {
-        if (!encoder_ok || !param_valid(&g_app_param)) fault(STOP_ENCODER);
+        if (!param_valid(&g_app_param)) fault(STOP_ENCODER);
         else if (!drive_wheels(dt, g_app_param.debug_speed_mps, 0)) fault(STOP_NONFINITE);
     } else if (status.mode == RUN_TUNE_RUNNING) {
-        if (!encoder_ok)
-            fault(STOP_ENCODER);
-        else {
+        {
             /* The latest frame lost the line, or the newest fresh path has grown old. */
             bool lost = !good.valid || good.session_id != status.session_id ||
                         status.vision_age_ms > APP_TUNE_FRAME_AGE_MS ||

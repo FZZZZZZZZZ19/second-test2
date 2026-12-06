@@ -143,7 +143,7 @@ int main(void) {
     /* The turn command is low-passed: a frame-to-frame curvature step cannot step the wheel targets. */
     publish(3.0f, 1.0f);
     tick(0);
-    assert(output.omega_target_radps > -.1f);                       /* one tick cannot flip it */
+    assert(fabsf(output.omega_target_radps - 3.0f) < 1.2f);          /* one tick moves ~11% of the step, not all of it */
     follow(200, 3.0f, 1.0f);
     assert(fabsf(output.omega_target_radps + 3.0f) < .05f);          /* settled after ~15 ms */
 
@@ -256,20 +256,14 @@ int main(void) {
     tick(REQ_TRACK_START);
     assert(output.mode == RUN_FAULT && output.reason == STOP_ENCODER);
 
-    /* Encoder loss while running. */
+    /* Encoder loss while running no longer stops the car: the wheels keep their last good speed. */
     reset();
     start_run(0, 1.0f);
     follow(20, 0, 1.0f);
     feedback.valid = false;
-    follow(APP_ENCODER_BAD_TICKS, 0, 1.0f);                             /* one spike or a few: keep running */
+    follow(500, 0, 1.0f);
     assert(output.mode == RUN_TUNE_RUNNING);
-    feedback.valid = true;
-    follow(1, 0, 1.0f);
-    feedback.valid = false;
-    follow(APP_ENCODER_BAD_TICKS, 0, 1.0f);                             /* the count restarts after a good tick */
-    assert(output.mode == RUN_TUNE_RUNNING);
-    follow(1, 0, 1.0f);                                                 /* one more in a row: really lost */
-    assert(output.mode == RUN_FAULT && output.reason == STOP_ENCODER);
+    assert(output.duty[0] >= 0 && output.duty[0] <= g_app_param.duty_limit);
 
     /* A late control tick is a fault. */
     reset();
