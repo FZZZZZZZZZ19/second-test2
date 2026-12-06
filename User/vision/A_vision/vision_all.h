@@ -15,8 +15,8 @@ typedef struct {
 
 typedef struct {
     uint32_t frame_id, capture_ms;   /* 这些点所属的帧 */
-    uint8_t count;                   /* 1..50；0 表示没有可用点 */
-    uint8_t element;                 /* 元素编码：0 普通 / 1 十字 / 2 三岔 */
+    uint8_t count;                   /* 1..100；0 表示没有可用点 */
+    uint8_t element;                 /* restate：0 正常 1 十字 2 左Y 3 环岛入 4 环岛出 5 Y合并 6 直角 */
     bool fresh;                      /* true=本帧重新寻到线；false=沿用上一帧 */
     TeamLinePoint point[TEAM_VISION_LINE_POINTS];
 } TeamVisionLine;
