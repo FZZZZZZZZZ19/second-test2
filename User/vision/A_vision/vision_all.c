@@ -86,6 +86,16 @@ static int offset_dir = -1;
 static int can_retrace = 0;
 static int l1 = -1, r1 = -1, l2 = -1, r2 = -1;
 
+/* 三岔方向（传给 fill_three_way() 的 lr）定时翻转：
+ * 第一次进入 state=1 时记下基准时间；之后每次重新进入 state=1，
+ * 若距基准时间超过 THREE_WAY_FLIP_MS，就把 LR 取反（0<->1），
+ * 并把基准时间改成现在；没超过 10 s 时 LR 保持不变。
+ * 时间用帧时间 capture_ms，uint32 相减可安全跨过回绕。 */
+#define THREE_WAY_FLIP_MS 10000u
+static uint32_t three_way_ref_ms = 0;   /* 计时基准（帧时间，ms） */
+static int three_way_timed = 0;         /* 是否已经记过第一次进入的时间 */
+static int last_state = 0;              /* 上一帧结束时的元素状态，用于判断"进入" */
+
 /* 上一帧的预瞄点缓存：本帧没重新寻到线时沿用（stage=0）。 */
 static int px1 = -1, px2 = -1, px3 = -1, py1 = -1, py2 = -1, py3 = -1;
 
@@ -1532,7 +1542,8 @@ static int count_min_rect_white_components(int min_area)
  *        先看最下面两段方向：直道（l1==r1 且 l2==r2）直接普通；
  *        l1==r1 且 l2/r2 各偏一格时，用矩形投票 + 最小框连通分支确认；
  *        其它情况同样用投票 + 分支数确认，>=4 组为十字、3 组为三岔。
- * @note 参考实现不再设置 LR，三岔补线固定用左侧边线（LR 保持 0）。
+ * @note 参考实现不在 analyze 里设置 LR；本工程在每次进入三岔时按 10 s
+ *       定时翻转 LR（见 three_way_enter），用来切换补线用的左/右边线。
  */
 static void analyze(void)
 {
@@ -1792,6 +1803,27 @@ static void update_info(void)
     }
 }
 
+/**
+ * @brief 进入 state=1（三岔）时的方向切换。
+ * @param now_ms 本帧时间（frame->capture_ms，单位 ms）
+ * @note  第一次进入只记录基准时间；之后每次进入与基准时间做差，
+ *        超过 THREE_WAY_FLIP_MS（10 s）就把 fill_three_way() 的 LR
+ *        由 0 变 1 / 由 1 变 0，并把基准时间改成现在；
+ *        没超过 10 s 时 LR 不变。
+ */
+static void three_way_enter(uint32_t now_ms)
+{
+    if (!three_way_timed) {
+        three_way_timed = 1;
+        three_way_ref_ms = now_ms;
+        return;
+    }
+    if ((uint32_t)(now_ms - three_way_ref_ms) > THREE_WAY_FLIP_MS) {
+        LR = (LR == 0) ? 1 : 0;
+        three_way_ref_ms = now_ms;
+    }
+}
+
 /* ---------------- 电控接口与对外入口 ---------------- */
 
 /**
@@ -1853,6 +1885,9 @@ void team_vision_reset(void)
     can_retrace = 0;
     is_have_line = 0;
     l1 = r1 = l2 = r2 = -1;
+    last_state = 0;
+    three_way_timed = 0;
+    three_way_ref_ms = 0;
 
     reset_points();
     reset_target_line();
@@ -1916,6 +1951,10 @@ bool team_vision_points(const FrameView *frame, int preview_px, TeamPixel points
         r2 = r_seg_dir_pack[1];
 
         analyze();
+        if (state == 1 && last_state != 1) {
+            /* 进入三岔：第一次开始计时，之后每次进入比较距基准是否超过 10 s */
+            three_way_enter(frame->capture_ms);
+        }
         update_info();
         make_final_line(first_point_x, first_point_y);
         if (final_statics <= 5) {
@@ -1935,6 +1974,8 @@ bool team_vision_points(const FrameView *frame, int preview_px, TeamPixel points
         is_have_line = 0;
         set_ppoints(near_mid);
     }
+
+    last_state = state;
 
     publish_control_line();
 
