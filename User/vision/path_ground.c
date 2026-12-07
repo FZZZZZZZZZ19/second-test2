@@ -8,6 +8,19 @@
 #define MAX_FIRST_GAP_M 0.50f
 #define MIN_SAMPLES 3u
 
+/* 车体中心的横向零点：第一次识别赛道时，用点集第一个点的映射 x 标定一次，
+ * 之后所有路径的 x 都减去它。这样"车正好在道路中心"时路径近点 x=0，
+ * 横向偏差仍然保留（可以回中）。每个 session 由 team_vision.c 复位重标。 */
+static bool s_center_valid;
+static float s_center_x;
+
+void path_ground_reset_center(void)
+{
+    s_center_valid = false;
+    s_center_x = 0;
+}
+
+
 static bool project(const AppParam *p, float u, float v, float *x, float *z) {
     float w = p->ground_h6 * u + p->ground_h7 * v + 1;
     if (!isfinite(w) || fabsf(w) < 1e-6f)
@@ -46,7 +59,17 @@ bool path_ground_build(const AppParam *p, const TeamLinePoint *pts, unsigned cou
             continue;
         if (seg > (first ? MAX_FIRST_GAP_M : MAX_GAP_M))
             break;
-        first = false;
+        if (first) {
+            /* 第一个有效线点的映射 x 就是车体中心的横向零点。只取靠底部的点：
+             * 起步时底部若被挡住、从很高的行开始找线，先不标定（按原坐标建路径），
+             * 等下面露出来再标，避免零点被远处透视带偏。 */
+            if (!s_center_valid && v + 10u >= (unsigned)APP_HEIGHT) {
+                s_center_x = qx;
+                s_center_valid = true;
+            }
+            first = false;
+        }
+        qx -= s_center_x;
         while (seg >= remaining && n < VISION_PATH_MAX) {
             float t = remaining / seg;
             prev_x += (qx - prev_x) * t;

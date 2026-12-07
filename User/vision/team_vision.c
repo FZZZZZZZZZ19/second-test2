@@ -5,6 +5,10 @@
 /* The teammate's tracer still derives its own look-ahead points from this; control ignores them. */
 #define TRACER_PREVIEW_PX 65
 
+/* 上一个 session 的编号：每次发车（session 变化）重新标定车体中心横向零点。 */
+static uint32_t s_session;
+static bool s_session_valid;
+
 /* Preview marks: the start, middle and end of the centreline control is following. */
 static void mark(VisionPoint *dst, const TeamLinePoint *pts, unsigned index) {
     *dst = (VisionPoint){pts[index].x, pts[index].y};
@@ -18,6 +22,12 @@ bool team_vision_step(const FrameView *frame, const AppParam *params, uint32_t s
     if (!out)
         return false;
     *out = (VisionOutput){.session_id = session};
+    /* 新 session：第一次识别时重新用第一个线点标定车体中心的横向零点。 */
+    if (!s_session_valid || session != s_session) {
+        path_ground_reset_center();
+        s_session = session;
+        s_session_valid = true;
+    }
     if (!frame || !params)
         return false;
     out->frame_id = frame->frame_id;

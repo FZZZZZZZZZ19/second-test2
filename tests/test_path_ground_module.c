@@ -32,6 +32,19 @@ int main(void) {
         assert(fabsf(out.path_z[i] - out.path_z[i - 1] - VISION_PATH_STEP_M) < 1e-4f); /* even arc spacing */
     }
 
+    /* Vehicle-centre lateral zero: the first recognised point's mapped x becomes
+     * x = 0 for this session; later frames keep their offset relative to it. */
+    for (unsigned i = 0; i < 120; i++) { xy[i].x = 104; xy[i].y = (uint8_t)(119 - i); }
+    path_ground_reset_center();
+    assert(path_ground_build(&p, xy, 120, &out));
+    for (unsigned i = 1; i < out.path_count; i++) assert(fabsf(out.path_x[i]) < 1e-5f); /* u=104 became 0 */
+    for (unsigned i = 0; i < 120; i++) xy[i].x = 94;
+    assert(path_ground_build(&p, xy, 120, &out));
+    assert(out.path_x[out.path_count - 1] < -0.005f); /* same session: the offset is kept */
+    path_ground_reset_center();
+    assert(path_ground_build(&p, xy, 120, &out));
+    for (unsigned i = 1; i < out.path_count; i++) assert(fabsf(out.path_x[i]) < 1e-5f); /* re-captured */
+
     /* A stripe right of the car lands at positive x (right positive). */
     for (unsigned i = 0; i < 120; i++) xy[i].x = 134;
     assert(path_ground_build(&p, xy, 120, &out));
