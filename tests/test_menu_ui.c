@@ -115,7 +115,7 @@ int main(void) {
     mt9v03x_image[0][30]=55; mt9v03x_finish_flag=1; camera_frame_on_done_isr();
     assert(f.pixels[0]==11 && f.pixels[30]==17); /* owned frame stays stable */
     debug_view_frame(&f,&s,v,(VisionElementDebug){4,11,true});
-    assert(images==1 && red_lines==4);
+    assert(images==1 && red_lines==5); /* 4 preview marks + the MCenter vertical line */
     assert_tune_element_row("k0.000 s4 f11");
     FrameView next_frame=f; next_frame.frame_id++;
     poll(33); debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
@@ -207,7 +207,7 @@ int main(void) {
     assert(capture);
     unsigned tune_images=images, tune_red_lines=red_lines;
     debug_view_frame(&f,&s,v,(VisionElementDebug){4,11,true});
-    assert(images==tune_images+1 && red_lines==tune_red_lines+4);
+    assert(images==tune_images+1 && red_lines==tune_red_lines+5);
     assert_tune_element_row("k0.000 s4 f11");
     s.mode=RUN_TUNE_RUNNING; s.stamp_ms++; s.tune_remaining_ms=3500; poll(5);
     debug_view_frame(&f,&s,v,(VisionElementDebug){2,3,true});

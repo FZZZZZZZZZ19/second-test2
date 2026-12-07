@@ -9,11 +9,12 @@ enum { PARAM_FLOAT_COUNT = 0 APP_FLOAT_FIELDS(PARAM_COUNT) };
 _Static_assert(32 + 4 * PARAM_FLOAT_COUNT <= 248, "parameter payload exceeds record");
 _Static_assert(PARAM_FLOAT_COUNT <= UINT8_MAX, "float count fits in one byte");
 /* Schema 20 is the first record layout of the pure-pursuit firmware; schema 21 appends steer_kd_s and
- * recenter_gain (a schema 20 record keeps its 34 floats and takes the defaults for those two).
+ * recenter_gain; schema 22 appends vision_center_px and roundabout_hold_ms. Each new schema still
+ * reads the immediately previous one, so the record written by the previous firmware keeps working.
  * Schema 17 (V1.8.x) is still read once so that measured geometry, camera calibration and
  * wheel-speed tuning survive. */
-enum { PARAM_SCHEMA = 21, PREV_SCHEMA = 20, PREV_FLOAT_COUNT = 34, LEGACY_SCHEMA = 17 };
-_Static_assert(PARAM_FLOAT_COUNT == PREV_FLOAT_COUNT + 2, "schema 21 appends exactly two floats");
+enum { PARAM_SCHEMA = 22, PREV_SCHEMA = 21, PREV_FLOAT_COUNT = 36, LEGACY_SCHEMA = 17 };
+_Static_assert(PARAM_FLOAT_COUNT == PREV_FLOAT_COUNT + 2, "schema 22 appends exactly two floats");
 void param_defaults(AppParam *p) {
     memset(p, 0, sizeof(*p));
     control_param_defaults(p);
@@ -62,6 +63,9 @@ static bool validate_param(const AppParam *p, bool allow_missing) {
     if (!param_yaw_gain_valid(p->yaw_kp) || !param_yaw_gain_valid(p->yaw_ki))
         return false;
     if (p->steer_kd_s < 0 || p->steer_kd_s > .5f || p->recenter_gain < 0 || p->recenter_gain > 1)
+        return false;
+    if (p->vision_center_px < 0 || p->vision_center_px > (float)(APP_WIDTH - 1) ||
+        p->roundabout_hold_ms < 0 || p->roundabout_hold_ms > 5000)
         return false;
     if (p->flags & ~APP_FLAG_MASK)
         return false;

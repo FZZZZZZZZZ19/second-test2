@@ -8,6 +8,8 @@ typedef struct { int x, y; } TeamPixel;
 /* 环岛 3/4 状态最短保持时间（ms）：进入 3/4 后要至少这么久才允许退出，
  * 全局变量，可以随时调整；进入后不到 200 ms 就退出视为误识别、直接放行。 */
 extern int roundabout_hold_ms;
+/* 主找线搜索中心列（像素）：team_vision_step() 每帧从参数 vision_center_px 写入。 */
+extern int MCenter;
 
 /* 视觉 -> 电控：每帧返回 final_line 的前 TEAM_VISION_LINE_POINTS 个点，
  * 点数不足时返回实际个数（最多 100 个），不补无效点。 */

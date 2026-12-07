@@ -291,6 +291,16 @@ void debug_view_frame(const FrameView *f, const ControlSnapshot *s, const Vision
         last_image = now;
         if (menu.page != drawn_page) { clear_screen(); drawn_page = menu.page; }
         menu_display_camera(f->pixels, f->width, f->height, f->stride);
+        /* 视觉主找线中心：在显示的图像上 x=MCenter 处画一条红色竖线。 */
+        {
+            int center = (int)(g_app_param.vision_center_px + .5f);
+            if (center < 0) center = 0;
+            else if (center >= (int)f->width) center = (int)f->width - 1;
+            const int crop = ((int)f->width - (int)MENU_DISPLAY_WIDTH) / 2;
+            const int cx = center - crop;
+            if (cx >= 0 && cx < (int)MENU_DISPLAY_WIDTH)
+                menu_display_line((uint16_t)cx, 16, (uint16_t)cx, 135, 0xf800);
+        }
         if (tune_preview && preview) {
             int crop=(f->width-MENU_DISPLAY_WIDTH)/2;
             for (unsigned i=0;i<3;i++) {

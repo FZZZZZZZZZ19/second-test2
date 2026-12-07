@@ -229,8 +229,9 @@ static int mymin(int a,int b)
  * @return 1 = 找到；0 = 本行没有合适的白段
  */
 int MCenter = SCUT_IMAGE_W/2;
-int LCenter = SCUT_IMAGE_W/2 - 10;
-int RCenter = SCUT_IMAGE_W/2 + 10;
+/* 环岛重巡线的左/右搜索中心跟着主中心走：菜单里调 MCenter 时它们一起动。 */
+#define LCenter (MCenter - 10)
+#define RCenter (MCenter + 10)
 
 static int find_y_start(int start_y,int Center)
 {

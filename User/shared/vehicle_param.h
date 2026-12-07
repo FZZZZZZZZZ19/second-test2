@@ -21,7 +21,8 @@
     X(debug_speed_mps) X(tune_duration_s) X(yaw_kp) X(yaw_ki)                                      \
     X(ground_h0) X(ground_h1) X(ground_h2) X(ground_h3)                                            \
     X(ground_h4) X(ground_h5) X(ground_h6) X(ground_h7)                                            \
-    X(steer_kd_s) X(recenter_gain)
+    X(steer_kd_s) X(recenter_gain)                                                                 \
+    X(vision_center_px) X(roundabout_hold_ms)
 typedef struct {
 #define DECL_FIELD(n) float n;
     APP_FLOAT_FIELDS(DECL_FIELD)

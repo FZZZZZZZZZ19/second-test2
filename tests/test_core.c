@@ -99,24 +99,27 @@ int main(void) {
     param_defaults(&q); q.steer_kd_s = .6f; assert(!param_valid(&q));
     param_defaults(&q); q.recenter_gain = 1.1f; assert(!param_valid(&q));
     param_defaults(&q); q.recenter_gain = -.1f; assert(!param_valid(&q));
+    param_defaults(&q); q.vision_center_px = APP_WIDTH; assert(!param_valid(&q));
+    param_defaults(&q); q.roundabout_hold_ms = -1; assert(!param_valid(&q));
 
-    /* Schema 21 appends steer_kd_s and recenter_gain; a schema 20 record (34 floats) still loads and
-     * takes the defaults for them, keeping everything it carried. */
+    /* Schema 22 appends vision_center_px and roundabout_hold_ms; a schema 21 record (36 floats)
+     * still loads and takes the defaults for them, keeping everything it carried. */
     param_defaults(&p);
     p.aim_base_m = .42f; p.steer_kd_s = .07f; p.recenter_gain = .6f;
+    p.vision_center_px = 88; p.roundabout_hold_ms = 750;
     assert(param_encode(&p, 11, rec) && param_decode(rec, &q, &seq));
-    assert(q.steer_kd_s == .07f && q.recenter_gain == .6f);
-    uint8_t old20[APP_PARAM_RECORD_BYTES];
-    memcpy(old20, rec, sizeof old20);
-    put32(old20 + 4, 20); put32(old20 + 12, 34);
-    memset(old20 + 32 + 34 * 4, 0xff, 8); /* the two floats did not exist in schema 20 */
-    put32(old20 + 248, app_crc32(old20, 248));
-    assert(param_decode(old20, &q, &seq) && seq == 11);
+    assert(q.vision_center_px == 88 && q.roundabout_hold_ms == 750);
+    uint8_t old21[APP_PARAM_RECORD_BYTES];
+    memcpy(old21, rec, sizeof old21);
+    put32(old21 + 4, 21); put32(old21 + 12, 36);
+    memset(old21 + 32 + 36 * 4, 0xff, 8); /* the two floats did not exist in schema 21 */
+    put32(old21 + 248, app_crc32(old21, 248));
+    assert(param_decode(old21, &q, &seq) && seq == 11);
     assert(q.aim_base_m == .42f);
     param_defaults(&p);
-    assert(q.steer_kd_s == p.steer_kd_s && q.recenter_gain == p.recenter_gain);
-    put32(old20 + 12, 36); put32(old20 + 248, app_crc32(old20, 248));
-    assert(!param_decode(old20, &q, &seq)); /* schema 20 with the schema 21 float count */
+    assert(q.vision_center_px == p.vision_center_px && q.roundabout_hold_ms == p.roundabout_hold_ms);
+    put32(old21 + 12, 38); put32(old21 + 248, app_crc32(old21, 248));
+    assert(!param_decode(old21, &q, &seq)); /* schema 21 with the schema 22 float count */
     param_defaults(&p);
 
     /* The V1.8 record still loads: geometry, calibration and wheel-speed tuning survive. */
@@ -136,6 +139,6 @@ int main(void) {
     assert(q.aim_base_m == p.aim_base_m && q.lat_accel_mps2 == p.lat_accel_mps2);
     put32(rec + 12, 54u); put32(rec + 248, app_crc32(rec, 248));
     assert(!param_decode(rec, &q, &seq)); /* wrong float count */
-    puts("PASS: counter/CRC, schema 21 round trip, schema 20 load, validation, schema 17 migration");
+    puts("PASS: counter/CRC, schema 22 round trip, schema 21 load, validation, schema 17 migration");
     return 0;
 }

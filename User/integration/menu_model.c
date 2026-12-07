@@ -12,7 +12,7 @@ enum {
     F_STEER_KD, F_RECENTER,
     F_SPEED_KP, F_SPEED_KI, F_FF_LEFT, F_FF_RIGHT, F_DUTY_LIMIT, F_DEBUG_SPEED, F_TUNE_TIME, F_YAW_KP, F_YAW_KI,
     F_TRACK, F_EFF_TRACK, F_DIA_LEFT, F_DIA_RIGHT, F_COUNTS_LEFT, F_COUNTS_RIGHT,
-    F_GROUND0, F_GROUND7 = F_GROUND0 + 7, F_COUNT
+    F_GROUND0, F_GROUND7 = F_GROUND0 + 7, F_VISION_CENTER, F_ROUND_HOLD, F_COUNT
 };
 #define F(name, member, lo, hi) {name, offsetof(AppParam, member), lo, hi, 1}
 #define H(name, member, lo, hi) {name, offsetof(AppParam, member), lo, hi, 1000}
@@ -51,6 +51,8 @@ static const Field fields[F_COUNT] = {
     [F_GROUND0 + 5] = F("ground_h5", ground_h5, -1000000, 1000000),
     [F_GROUND0 + 6] = F("ground_h6", ground_h6, -1000000, 1000000),
     [F_GROUND0 + 7] = F("ground_h7", ground_h7, -1000000, 1000000),
+    [F_VISION_CENTER] = F("MCenter px", vision_center_px, 0, APP_WIDTH - 1),
+    [F_ROUND_HOLD] = F("round hold ms", roundabout_hold_ms, 0, 5000),
 };
 #undef H
 static const char *const control_items[] = {"run 30","image","vofa","VOFA target m/s",

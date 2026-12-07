@@ -42,5 +42,8 @@ static inline void control_param_defaults(AppParam *p) {
     /* Steering damping (derivative of the aim curvature) and near-aim recentering. */
     p->steer_kd_s = APP_STEER_KD_DEFAULT_S;
     p->recenter_gain = APP_RECENTER_DEFAULT;
+    /* Vision: main line-search centre column and the roundabout 3/4 minimum hold. */
+    p->vision_center_px = (float)(APP_WIDTH / 2);
+    p->roundabout_hold_ms = 1000.0f;
 }
 #endif

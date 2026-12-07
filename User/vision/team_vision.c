@@ -30,6 +30,15 @@ bool team_vision_step(const FrameView *frame, const AppParam *params, uint32_t s
     }
     if (!frame || !params)
         return false;
+    /* 菜单里可调的视觉参数：主找线中心列、环岛 3/4 最短保持时间。 */
+    MCenter = (int)(params->vision_center_px + .5f);
+    if (MCenter < 0)
+        MCenter = 0;
+    else if (MCenter >= (int)APP_WIDTH)
+        MCenter = APP_WIDTH - 1;
+    roundabout_hold_ms = (int)(params->roundabout_hold_ms + .5f);
+    if (roundabout_hold_ms < 0)
+        roundabout_hold_ms = 0;
     out->frame_id = frame->frame_id;
     out->capture_ms = frame->capture_ms;
     TeamPixel points[3], near_mid;

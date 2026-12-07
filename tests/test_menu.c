@@ -158,7 +158,9 @@ int main(void) {
 
     /* camera calibration: eight coefficients shown in scientific notation. */
     pick(&m, "camera calib"); way(&m, 1);
-    assert(m.page == MENU_CAMERA_CAL && menu_count(&m) == 9 && !strcmp(menu_label(&m, 7), "ground_h7"));
+    assert(m.page == MENU_CAMERA_CAL && menu_count(&m) == 11 && !strcmp(menu_label(&m, 7), "ground_h7"));
+    assert(!strcmp(menu_label(&m, 8), "MCenter px") && !strcmp(menu_label(&m, 9), "round hold ms") &&
+           !strcmp(menu_label(&m, 10), "back"));
     assert(edit_field(&m, &p, "ground_h7", "-0.000001") && fabsf(p.ground_h7 + 1e-6f) < 1e-12f);
     pick(&m, "ground_h7"); menu_confirm(&m);
     menu_value_text(&m, &p, text, sizeof text);
@@ -167,7 +169,13 @@ int main(void) {
     p.ground_h0 = 0;
     pick(&m, "ground_h0"); menu_confirm(&m);
     menu_value_text(&m, &p, text, sizeof text); assert(!strcmp(text, "0"));
-    way(&m, 3); way(&m, 3);
+    way(&m, 3); /* keypad -> camera calib */
+    /* Vision params live on the same page: centre column and roundabout hold. */
+    assert(edit_field(&m, &p, "MCenter px", "88") && p.vision_center_px == 88);
+    assert(edit_field(&m, &p, "round hold ms", "750") && p.roundabout_hold_ms == 750);
+    assert(!edit_field(&m, &p, "MCenter px", "200"));
+    assert(!edit_field(&m, &p, "round hold ms", "6000"));
+    way(&m, 3); /* camera calib -> para */
 
     /* save to flash and back. */
     pick(&m, "save to flash"); assert(menu_confirm(&m) == MENU_SAVE);
