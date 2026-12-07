@@ -10,9 +10,11 @@
  *   2) 二值图按位压缩，点坐标 uint8_t、方向 int8_t、中线 int16_t，
  *      目标线数组改用最小容量，保证 64 KiB SRAM 放得下；
  *   3) 去掉 SCUT 画图/日志（画面标记由 integration/debug_view.c 绘制）；
- *   4) 补线/压缩都按 LINE_LENGTH / FINAL_LINE_MAX 截断，避免参考实现里
- *      按巡线点数直接写 target 数组造成的越界；
- *   5) 每帧把 final_line 的前 TEAM_VISION_LINE_POINTS 个点发布给电控。
+ *   4) 巡线点数组多留 1 个槽位：参考实现的 line_seg_dir() 求最后一段方向时
+ *      读 points[end]，end 可能等于 n，原版这里会读到数组外；
+ *   5) 补线/压缩都按 LINE_LENGTH / FINAL_LINE_MAX 截断（参考实现这一版
+ *      也已经在补线里做了同样的截断）；
+ *   6) 每帧把 final_line 的前 TEAM_VISION_LINE_POINTS 个点发布给电控。
  */
 #include "vision_all.h"
 
@@ -20,7 +22,7 @@
 
 #define SCUT_IMAGE_H ((int)APP_HEIGHT)
 #define SCUT_IMAGE_W ((int)APP_WIDTH)
-enum { MAX_STEP = (SCUT_IMAGE_H + SCUT_IMAGE_W)*3, LINE_LENGTH = 200 };
+enum { MAX_STEP = (SCUT_IMAGE_H + SCUT_IMAGE_W), LINE_LENGTH = 200 };
 static const FrameView *source_frame;
 static uint8_t g_binary[SCUT_IMAGE_H][(SCUT_IMAGE_W+7)/8];
 
@@ -33,14 +35,13 @@ static int lx,ly,rx,ry;
  * 所以按实际取值范围选最小类型：
  *   坐标 x∈[0,187]、y∈[0,119]  -> uint8_t
  *   8 邻域方向 0..7             -> int8_t
- * 补连续后的中线只由 <=LINE_LENGTH 个点插值得到，容量不需要 MAX_STEP。 */
-static uint8_t l_points[MAX_STEP][2], r_points[MAX_STEP][2];
+ * 巡线点数组多留 1 个槽位：line_seg_dir() 求最后一段方向时读 points[end]，
+ * end 可能等于 n（=MAX_STEP），参考实现这里会读到数组外，留 1 格避免越界。 */
+static uint8_t l_points[MAX_STEP + 1][2], r_points[MAX_STEP + 1][2];
 static int l_statics, r_statics;
-static int8_t l_points_dir[MAX_STEP];
-static int8_t r_points_dir[MAX_STEP];
 static int16_t target_mid_line[LINE_LENGTH][2];
 static int target_statics;
-enum { FINAL_LINE_MAX = 512 };             /* 连续中线容量：单侧轨迹约 120~300 点 */
+enum { FINAL_LINE_MAX = MAX_STEP };            /* 连续中线容量与参考的 final_line[MAX_STEP] 一致 */
 static int16_t final_line[FINAL_LINE_MAX][2];  /* 补连续后的中线 */
 static int final_statics = 0;              /* final_line 的有效点数 */
 
@@ -339,13 +340,13 @@ static const int DIR8[8][2] = {
 
 void put_info(int x, int y, int dir, int lr)
 {
+    (void)dir;                      /* 新参考实现不再保存逐步方向，段方向直接由点坐标算 */
     if (lr == 0) {
         if (l_statics >= MAX_STEP) {
             return;
         }
         l_points[l_statics][0] = x;
         l_points[l_statics][1] = y;
-        l_points_dir[l_statics] = dir;
         l_statics++;
     } else {
         if (r_statics >= MAX_STEP) {
@@ -353,7 +354,6 @@ void put_info(int x, int y, int dir, int lr)
         }
         r_points[r_statics][0] = x;
         r_points[r_statics][1] = y;
-        r_points_dir[r_statics] = dir;
         r_statics++;
     }
 }
@@ -623,23 +623,23 @@ int dir8_of_vector(int vx, int vy)
 
 /**
  * @brief 把一段折线按每 seg_step 个点切开，求每一段的方向（8 等分）。
- * @param[in]  dirs     逐步走向数组（l_points_dir / r_points_dir）
+ * @param[in]  points   巡线点数组（l_points / r_points）
  * @param[in]  n        有效点数（l_statics / r_statics）
  * @param[in]  seg_step 每段多少个点，<= 0 时用 LINE_SEG_STEP
  * @param[out] out      段方向结果，out[0] 是最下面（最先走到）的一段
  * @param[in]  out_max  out 的容量，防止越界
  * @return 分出来的段数；0 = 没有点
- * @note   末尾不满 seg_step 的一段也算一段（剩下几个点就用几个点）；
- *         连续 -1 的段记为 -1，这样 out 的下标始终等于段号，
- *         不会因为某段没数据而错位。
+ * @note   和旧版不同：不再累加每一步的 8 邻域方向，而是直接用这一段的
+ *         首尾点坐标相减求合向量；不足 5 个点的段方向无效（-1）。
+ *         末尾不满 seg_step 的一段也算一段（剩下几个点就用几个点）。
  */
-int line_seg_dir(const int8_t *dirs, int n, int seg_step, int8_t *out, int out_max)
+int line_seg_dir(const uint8_t (*points)[2], int n, int seg_step, int8_t *out, int out_max)
 {
     int seg = 0;
-    int start, end, i;
-    int vx, vy, cnt;
+    int start, end;
+    int vx, vy;
 
-    if (dirs == 0 || out == 0 || out_max <= 0 || n <= 0) {
+    if (points == 0 || out == 0 || out_max <= 0 || n <= 0) {
         return 0;
     }
     if (n > MAX_STEP) {
@@ -657,18 +657,13 @@ int line_seg_dir(const int8_t *dirs, int n, int seg_step, int8_t *out, int out_m
 
         vx = 0;
         vy = 0;
-        cnt = 0;
-        for (i = start; i < end; i++) {
-            int d = dirs[i];
-            if (d < 0 || d > 7) {
-                continue;           /* 未填/非法：这一步没有方向信息 */
-            }
-            vx += DIR8[d][0];
-            vy += DIR8[d][1];
-            cnt++;
+        if (end - start >= 5) {
+            vx = (int)points[end][0] - (int)points[start][0];
+            vy = (int)points[end][1] - (int)points[start][1];
+            out[seg] = (int8_t)dir8_of_vector(vx, vy);
+        } else {
+            out[seg] = -1;
         }
-
-        out[seg] = (cnt > 0) ? dir8_of_vector(vx, vy) : -1;
         seg++;
     }
 
@@ -692,9 +687,9 @@ int get_line_seg_dir(int seg_step)
     }
     g_seg_step = seg_step;          /* 记下实际段长，段号↔点号换算要用 */
 
-    l_seg_statics = line_seg_dir(l_points_dir, l_statics, seg_step,
+    l_seg_statics = line_seg_dir(l_points, l_statics, seg_step,
                                  l_seg_dir, LINE_SEG_MAX);
-    r_seg_statics = line_seg_dir(r_points_dir, r_statics, seg_step,
+    r_seg_statics = line_seg_dir(r_points, r_statics, seg_step,
                                  r_seg_dir, LINE_SEG_MAX);
 
     return mymin(l_seg_statics, r_seg_statics);
@@ -1050,6 +1045,40 @@ void reset_restate(void)
     restate = 0;reflag = 0;
 }
 
+/* 环岛入口/出口的辅助判断：沿两条边线取若干采样点，比较左右宽度。
+ * 参考实现当前版本里这个循环总在第一轮返回，所以实际效果是
+ * "底部的左右点不重合就返回 0"；这里按参考原样保留（含 cnt=10）。 */
+static int is_v(void)
+{
+    const int cnt = 10;
+
+    if (r_statics <= 0 || l_statics <= 0) {
+        return -1;
+    }
+    int statics = mymin(l_statics, r_statics);
+    int step = (statics - 1) / cnt;
+    int index = 0;
+    int distance = -1;
+    int cur_dist;
+    int vx, vy;
+
+    for (int i = 0; i <= cnt; i++) {
+        index = index + i * step;
+        vx = (int)l_points[index][0] - (int)r_points[index][0];
+        vy = (int)l_points[index][1] - (int)r_points[index][1];
+        cur_dist = vx * vx + vy * vy;
+        if (distance == -1) {
+            distance = cur_dist;
+        }
+        if (cur_dist >= 2 * distance) {
+            return 1;
+        } else {
+            return 0;
+        }
+    }
+    return -1;
+}
+
 void analyze_dir(void)
 {
 
@@ -1113,13 +1142,13 @@ void analyze_dir(void)
     }
     if(restate == 3)
     {
-        if(l1 == r1 && l2==r2)
+        if(l1 == r1 && r2 ==l2 && is_v() == 0)
         {restate = 0;reflag = 0;return;}
         restate = 3;reflag = 3;return ;
     }
     if(restate == 4)
     {
-        if(l1 == r1 && l2==r2)
+        if(l1 == r1  && r2==l2 && is_v() == 0)
         {restate = 0;reflag = 0;return;}
         restate = 4;reflag = 4;return ;
     }
