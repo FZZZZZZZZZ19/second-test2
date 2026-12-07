@@ -28,6 +28,7 @@ static uint8_t g_binary[SCUT_IMAGE_H][(SCUT_IMAGE_W+7)/8];
 
 static int Offset_x = 6;
 static int Offset_y = 10;
+static int Offset_y_roundabout = 8;
 
 static int lx,ly,rx,ry;
 
@@ -227,9 +228,13 @@ static int mymin(int a,int b)
  * @param[in] start_y 要检查的行
  * @return 1 = 找到；0 = 本行没有合适的白段
  */
-static int find_y_start(int start_y)
+int MCenter = SCUT_IMAGE_W/2;
+int LCenter = SCUT_IMAGE_W/2 - 10;
+int RCenter = SCUT_IMAGE_W/2 + 10;
+
+static int find_y_start(int start_y,int Center)
 {
-    int center = SCUT_IMAGE_W / 2;
+    int center = Center;
     int x = 0;
     int best_left = -1;
     int best_right = -1;
@@ -289,7 +294,7 @@ static int find_y_start(int start_y)
  * @param[in] start_y 开始的行
  * @param[in] max_line 最多检查的行数
  */
-static int find_start(int start_y, int max_line)
+static int find_start(int start_y, int max_line,int Center)
 {
     int i;
     for (i = 0; i < max_line; i++) {
@@ -297,7 +302,7 @@ static int find_start(int start_y, int max_line)
         if (y < 0) {
             break;
         }
-        if (find_y_start(y)) {
+        if (find_y_start(y,Center)) {
             return 1;
         }
     }
@@ -1070,7 +1075,7 @@ static int is_v(void)
         if (distance == -1) {
             distance = cur_dist;
         }
-        if (cur_dist >= 2 * distance) {
+        if (cur_dist >= 1.5 * distance) {
             return 1;
         } else {
             return 0;
@@ -1216,7 +1221,7 @@ void fill_crossing_dir(int offsety)
         }
         y_start = (l_first_bend_y + r_first_bend_y) / 2 - offsety-3;
     }
-    if (find_start(y_start, 20)) {
+    if (find_start(y_start, 20,MCenter)) {
         forward();
         getmin_statics();          /* 这一句现在缺失，必须补 */
     } else {
@@ -1249,7 +1254,7 @@ void fill_roundabout_in_dir(int offsetx,int offsety)
             }
             start_y = l_first_bend_y - offsety -5 ;
         }
-        if (find_start(start_y, 10)) {
+        if (find_start(start_y, 10,LCenter)) {
             forward();
             getmin_statics();          /* 这一句现在缺失，必须补 */
         } else {
@@ -1277,7 +1282,7 @@ void fill_roundabout_in_dir(int offsetx,int offsety)
             }
             start_y = r_first_bend_y - offsety-5;
         }
-        if (find_start(start_y, 10)) {
+        if (find_start(start_y, 10,RCenter)) {
             forward();
             getmin_statics();          /* 这一句现在缺失，必须补 */
         } else {
@@ -1311,7 +1316,7 @@ void fill_roundabout_out_dir(int offsetx,int offsety)
             }
             start_y = l_first_bend_y - offsety-5;
         }
-        if (find_start(start_y, 10)) {
+        if (find_start(start_y, 10,LCenter)) {
             forward();
             getmin_statics();          /* 这一句现在缺失，必须补 */
         } else {
@@ -1339,7 +1344,7 @@ void fill_roundabout_out_dir(int offsetx,int offsety)
             }
             start_y = r_first_bend_y - offsety-5;
         }
-        if (find_start(start_y, 10)) {
+        if (find_start(start_y, 10,RCenter)) {
             forward();
             getmin_statics();          /* 这一句现在缺失，必须补 */
         } else {
@@ -1410,11 +1415,11 @@ void update_dir_info(void)
     }
     if(restate == 3)
     {
-        fill_roundabout_in_dir(Offset_x, Offset_y);
+        fill_roundabout_in_dir(Offset_x, Offset_y_roundabout);
     }
     if(restate == 4)
     {
-        fill_roundabout_out_dir(Offset_x, Offset_y);
+        fill_roundabout_out_dir(Offset_x, Offset_y_roundabout);
     }
     if(restate == 5)
     {
@@ -1674,7 +1679,7 @@ bool team_vision_points(const FrameView *frame, int preview_px, TeamPixel points
     if (threshold >= 0) {
         mybinary(threshold);
         mypadding(2);
-        if (find_start(SCUT_IMAGE_H - 3, 10)) {
+        if (find_start(SCUT_IMAGE_H - 3, 10,MCenter)) {
             forward();
             getmin_statics();
             get_first_point();
