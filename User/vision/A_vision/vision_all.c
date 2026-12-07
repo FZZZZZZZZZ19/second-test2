@@ -1039,7 +1039,7 @@ int get_line_seg_dir_compact(int min_run)
 
 
 /**
- * restate 0:正常的线 1:十字路口 2: Y型 3: 环岛入口 4:环岛出口
+ * restate 0:正常的线 1:十字路口 2: Y型 3: 环岛入口 4:环岛出口 5:Y的出口
  * reflag  0:正常的线 1:识别到路口 2:识别到Y 3
 */
 int l1=-1,r1=-1,l2=-1,r2=-1;
@@ -1084,6 +1084,32 @@ static int is_v(void)
     return -1;
 }
 
+/* ---------------- 环岛状态（restate 3/4）防抖 ----------------
+ * 进入 3/4 时记下帧时间；之后收到"退出"判断时：
+ *   - 距进入时间 < ROUNDABOUT_QUICK_MS：说明只是闪一下，判为误识别，立即退出；
+ *   - 距进入时间 >= ROUNDABOUT_QUICK_MS：必须进入满 roundabout_hold_ms
+ *     （默认 1000 ms）才允许退出，否则保持 3/4。
+ * roundabout_hold_ms 是全局变量，可以随时改（调大/调小/清零）。
+ * 时间用帧时间 capture_ms，uint32 相减可安全跨回绕。 */
+#define ROUNDABOUT_QUICK_MS 100u
+int roundabout_hold_ms = 1000;
+static uint32_t roundabout_enter_ms = 0;
+
+static uint32_t roundabout_now_ms(void)
+{
+    return source_frame ? source_frame->capture_ms : 0u;
+}
+
+static int roundabout_exit_allowed(uint32_t now_ms)
+{
+    uint32_t elapsed = (uint32_t)(now_ms - roundabout_enter_ms);
+
+    if (elapsed < ROUNDABOUT_QUICK_MS) {
+        return 1;                   /* 闪一下就退出：误识别，直接放行 */
+    }
+    return elapsed >= (uint32_t)roundabout_hold_ms;
+}
+
 void analyze_dir(void)
 {
 
@@ -1100,24 +1126,28 @@ void analyze_dir(void)
         {
             // 给一个方向的控制
             LR = 0;
+            roundabout_enter_ms = roundabout_now_ms();
             restate = 3;reflag = 3;return;
         }
         if(l1 == r1 && (r2 == (r1+3)%8 || r2 == (r1+4)%8) && l2 == -1)
         {
             // 给一个方向的控制
             LR = 1;
+            roundabout_enter_ms = roundabout_now_ms();
             restate = 3;reflag = 3;return;
         }
         if(l1 == r1 && (l2 == (l1-3)%8 || l2 == (l1-4)%8) && (r2 == (r1+1)%8 || r2 == (r1+2)%8 ) )
         {
             // 给一个方向的控制
             LR = 1;
+            roundabout_enter_ms = roundabout_now_ms();
             restate = 4;reflag = 4;return;
         }
         if(l1 == r1 && (r2 == (r1+3)%8 || r2 == (r1+4)%8)&& (l2 == (l1-1)%8 || l2 == (l1-2)%8 ))
         {
             // 给一个方向的控制
             LR = 0;
+            roundabout_enter_ms = roundabout_now_ms();
             restate = 4;reflag = 4;return;
         }
         if(l1 == r1 && l2 == (l1-2)%8 && r2 == (r1+1)%8)
@@ -1147,13 +1177,15 @@ void analyze_dir(void)
     }
     if(restate == 3)
     {
-        if(l1 == r1 && r2 ==l2 && is_v() == 0)
+        if(l1 == r1 && r2 ==l2 && is_v() == 0 &&
+           roundabout_exit_allowed(roundabout_now_ms()))
         {restate = 0;reflag = 0;return;}
         restate = 3;reflag = 3;return ;
     }
     if(restate == 4)
     {
-        if(l1 == r1  && r2==l2 && is_v() == 0)
+        if(l1 == r1  && r2==l2 && is_v() == 0 &&
+           roundabout_exit_allowed(roundabout_now_ms()))
         {restate = 0;reflag = 0;return;}
         restate = 4;reflag = 4;return ;
     }
@@ -1641,6 +1673,7 @@ void team_vision_reset(void)
    y_timed = 0;
    y_ref_ms = 0;
    last_restate = 0;
+   roundabout_enter_ms = 0;
    final_statics = 0;
    memset(&control_line, 0, sizeof control_line);
 }
