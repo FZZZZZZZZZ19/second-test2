@@ -34,6 +34,11 @@
 #define APP_TUNE_WAIT_MS 2000u
 #define APP_TUNE_FRAME_AGE_MS 150u
 #define APP_TUNE_RETRY_FRAMES 3u
+/* Roundabout exit kick: when vision enters element 4 (roundabout exit) both wheel targets get this much extra
+ * speed for a short moment, then drop straight back, to push the car out of the ring. */
+#define APP_EXIT_KICK_ELEMENT 4u
+#define APP_EXIT_KICK_MPS 0.5f
+#define APP_EXIT_KICK_MS 150u
 #define APP_LOST_HOLD_M 0.30f      /* keep the last arc this far, fading linearly to straight */
 #define APP_LOST_HOLD_FULL_MS 40u  /* ...and also in time: full hold for this long after the last good frame */
 #define APP_LOST_HOLD_FADE_MS 80u  /* ...then fading to straight over this long (a pivot covers little distance) */

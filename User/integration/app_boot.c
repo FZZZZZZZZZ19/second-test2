@@ -7,6 +7,7 @@
 AppParam g_app_param;
 static uint32_t pipeline_session;
 static VisionOutput observation; /* static: the 2 KiB stack has no room for a path */
+static uint8_t last_element;     /* vision element of the previous frame, for the roundabout-exit kick */
 bool app_boot_init(void) {
     board_clock_init();
     board_controls_init();
@@ -31,15 +32,22 @@ void app_main_poll(void) {
     if (pipeline_session != snapshot.session_id) {
         pipeline_session = snapshot.session_id;
         team_vision_reset();
+        last_element = 0;
     }
     FrameView frame;
     if (camera_frame_acquire(&frame)) {
         VisionPoint preview[3];
         (void)team_vision_step(&frame, &g_app_param, snapshot.session_id, &observation, preview);
-        if (snapshot.mode != RUN_TUNE_RUNNING)
+        /* The kick only matters while running; elsewhere the edge memory just follows the (reset) vision. */
+        bool exit_kick = vision_element_entered(&last_element, &observation.element_debug, APP_EXIT_KICK_ELEMENT) &&
+                         snapshot.mode == RUN_TUNE_RUNNING;
+        if (snapshot.mode != RUN_TUNE_RUNNING) {
             team_vision_reset();
+            last_element = 0;
+        }
         MotionRequest request = {.frame_id = frame.frame_id, .capture_ms = frame.capture_ms,
-                                 .session_id = snapshot.session_id, .reused_path = observation.reused_path};
+                                 .session_id = snapshot.session_id, .reused_path = observation.reused_path,
+                                 .exit_kick = exit_kick};
         PursuitOutput pursuit;
         float speed_now = snapshot.feedback.valid
             ? .5f * (snapshot.feedback.speed_mps[0] + snapshot.feedback.speed_mps[1]) : 0;

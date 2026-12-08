@@ -63,6 +63,7 @@ typedef struct {
     float aim_dist_m;        /* distance to the aim point, for the gyro latency compensation */
     bool valid;              /* a fresh path was followed */
     bool reused_path;        /* the line was lost this frame; vision kept its last line */
+    bool exit_kick;          /* vision entered element 4 (roundabout exit) in this frame: one-shot speed kick */
 } MotionRequest;
 typedef enum { GYRO_WAIT, GYRO_CALIBRATING, GYRO_READY, GYRO_ERROR, GYRO_STALE } GyroStatus;
 typedef struct {

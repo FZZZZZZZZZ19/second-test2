@@ -147,6 +147,46 @@ int main(void) {
     follow(200, 3.0f, 1.0f);
     assert(fabsf(output.omega_target_radps + 3.0f) < .05f);          /* settled after ~15 ms */
 
+    /* Roundabout exit kick: one frame that enters element 4 adds 0.5 m/s to both wheel targets for
+     * APP_EXIT_KICK_MS, then they drop straight back; the planned common speed is untouched. */
+    follow(300, 0, 1.0f);
+    assert(fabsf(output.targets.left_mps - 1) < .01f && fabsf(output.targets.right_mps - 1) < .01f);
+    publish(0, 1.0f); motion.exit_kick = true; tick(0);
+    assert(fabsf(output.targets.left_mps - 1.5f) < .01f && fabsf(output.targets.right_mps - 1.5f) < .01f);
+    assert(fabsf(output.targets.model_v_mps - 1.5f) < .01f);
+    for (unsigned i = 0; i < 3; i++) {                     /* the same frame stays on the mailbox: no re-trigger */
+        tick(0);
+        assert(fabsf(output.targets.left_mps - 1.5f) < .01f && fabsf(output.targets.right_mps - 1.5f) < .01f);
+    }
+    follow(APP_EXIT_KICK_MS / 5 - 4, 0, 1.0f);             /* new frames without a kick, up to just before the end */
+    assert(fabsf(output.targets.left_mps - 1.5f) < .01f && fabsf(output.targets.right_mps - 1.5f) < .01f);
+    follow(1, 0, 1.0f);                                    /* APP_EXIT_KICK_MS after the start: back at once */
+    assert(fabsf(output.targets.left_mps - 1) < .01f && fabsf(output.targets.right_mps - 1) < .01f);
+    follow(2, 0, 1.0f);
+    assert(fabsf(output.targets.left_mps - 1) < .01f);      /* and it does not come back by itself */
+    publish(0, 1.0f); motion.exit_kick = true; tick(0);    /* a later entry kicks again */
+    assert(fabsf(output.targets.left_mps - 1.5f) < .01f);
+    follow(APP_EXIT_KICK_MS / 5 + 2, 0, 1.0f);
+    assert(fabsf(output.targets.left_mps - 1) < .01f);
+    /* The kick follows a turn: both wheels move by the same amount, the difference is unchanged. */
+    follow(200, 3.0f, 1.0f);
+    float diff = output.targets.left_mps - output.targets.right_mps;
+    publish(3.0f, 1.0f); motion.exit_kick = true; tick(0);
+    assert(fabsf((output.targets.left_mps - output.targets.right_mps) - diff) < .02f);
+    follow(APP_EXIT_KICK_MS / 5 + 2, 3.0f, 1.0f);
+    /* A kick with a lost line still applies (the car is leaving the ring blind), but a stale frame does not. */
+    follow(100, 0, 1.0f);
+    publish_lost(); motion.exit_kick = true; tick(0);
+    assert(fabsf(output.targets.left_mps - 1.5f) < .02f);
+    follow(APP_EXIT_KICK_MS / 5 + 2, 0, 1.0f);
+    publish(0, 1.0f); motion.exit_kick = true; motion.capture_ms -= APP_TUNE_FRAME_AGE_MS + 10; tick(0);
+    assert(output.targets.left_mps < 1.1f);                 /* no +0.5 (the stale frame itself only slows the car) */
+    /* The wheel target is capped by the global speed ceiling. */
+    follow(500, 0, 4.8f);
+    publish(0, 4.8f); motion.exit_kick = true; tick(0);
+    assert(output.targets.left_mps <= APP_MAX_SPEED_MPS + 1e-4f && output.targets.left_mps > 4.9f);
+    follow(300, 0, 1.0f);
+
     /* A hard turn at a low planned speed: the inner wheel stops (never reverses), the outer one speeds up. */
     follow(300, 20.0f, .4f);
     assert(output.targets.right_mps == 0 && output.targets.left_mps > .4f);
@@ -209,6 +249,19 @@ int main(void) {
     assert(output.mode == RUN_FAULT);
     tick(REQ_RESET);
     assert(output.mode == RUN_STATIC_DEBUG && output.reason == STOP_NONE);
+
+    /* A halt in the middle of a kick ends it: nothing is left over when the run starts again. */
+    reset();
+    start_run(0, 1.0f);
+    follow(300, 0, 1.0f);
+    publish(0, 1.0f); motion.exit_kick = true; tick(0);
+    assert(fabsf(output.targets.left_mps - 1.5f) < .02f);
+    tick(REQ_HALT);
+    assert(output.mode == RUN_STATIC_DEBUG && output.targets.left_mps == 0);
+    start_run(0, 1.0f);
+    follow(300, 0, 1.0f);
+    assert(fabsf(output.targets.left_mps - 1) < .01f && fabsf(output.targets.right_mps - 1) < .01f);
+    tick(REQ_HALT);
 
     /* Halt from the menu. */
     start_run(0, 1.0f);

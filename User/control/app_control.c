@@ -23,6 +23,8 @@ static float omega_lpf;         /* the turn command actually sent; low-passed ag
 static SteerRate steer;         /* d(kappa)/dt over fresh frames: the damping term */
 static float good_gyro_angle;   /* gyro angle when `good` arrived */
 static float good_rot0;         /* rotation between capture and arrival: gyro rate * age */
+static bool kick_on;            /* roundabout-exit kick running */
+static uint32_t kick_start_ms, kick_frame; /* when it started; frame that started it (one-shot per frame) */
 void app_control_publish_gyro(const GyroMeasurement *measurement) {
     BoardIrqToken token = board_irq_save();
     gyro_latest = *measurement;
@@ -47,6 +49,8 @@ void app_control_init(void) {
     good_dist_m = 0;
     steer_rate_reset(&steer);
     good_gyro_angle = good_rot0 = 0;
+    kick_on = false;
+    kick_frame = 0;
     previous_us = board_time_us();
     initialized = true;
     app_exchange_publish_control(&status);
@@ -60,6 +64,8 @@ static void clear_outputs(void) {
     status.lost = false;
     yaw_integral = 0;
     omega_lpf = 0;
+    kick_on = false;
+    kick_frame = 0;
     steer_rate_reset(&steer);
 }
 static void fault(StopReason r) {
@@ -82,10 +88,16 @@ static void tune_wait(uint32_t now, StopReason reason) {
     clear_outputs();
 }
 /* Wheel targets from a speed and a turn rate, then the speed loops. Optional reverse braking. */
-static bool drive_wheels(float dt, float speed, float omega) {
+static bool drive_wheels(float dt, float speed, float omega, float boost) {
     if (!motion_plan_step(&plan, &g_app_param, speed, omega, dt, &status.targets))
         return false;
-    const float target[SIDE_COUNT] = {plan.left, plan.right};
+    /* Extra speed on both wheels, added after the ramp so it appears and disappears at once and the planned
+     * common speed (plan.speed) is untouched. */
+    const float target[SIDE_COUNT] = {fminf(plan.left + boost, APP_MAX_SPEED_MPS),
+                                      fminf(plan.right + boost, APP_MAX_SPEED_MPS)};
+    status.targets.left_mps = target[0];
+    status.targets.right_mps = target[1];
+    status.targets.model_v_mps += boost;
     const float kff[SIDE_COUNT] = {g_app_param.ff_left, g_app_param.ff_right};
     float brake[SIDE_COUNT] = {0, 0};
     for (unsigned i = 0; i < SIDE_COUNT; i++) {
@@ -240,9 +252,20 @@ void app_control_tick_isr(void) {
         board_motor_write_en(SIDE_RIGHT, debug_duty_ticks);
     } else if (status.mode == RUN_SPEED_DEBUG) {
         if (!param_valid(&g_app_param)) fault(STOP_ENCODER);
-        else if (!drive_wheels(dt, g_app_param.debug_speed_mps, 0)) fault(STOP_NONFINITE);
+        else if (!drive_wheels(dt, g_app_param.debug_speed_mps, 0, 0)) fault(STOP_NONFINITE);
     } else if (status.mode == RUN_TUNE_RUNNING) {
         {
+            /* Roundabout exit: a fresh frame says vision just entered element 4. Start the kick once per frame;
+             * it ends by itself after APP_EXIT_KICK_MS. */
+            if (incoming.session_id == status.session_id && incoming.exit_kick && incoming.frame_id != kick_frame &&
+                (uint32_t)(now - incoming.capture_ms) <= APP_TUNE_FRAME_AGE_MS) {
+                kick_frame = incoming.frame_id;
+                kick_start_ms = now;
+                kick_on = true;
+            }
+            if (kick_on && (uint32_t)(now - kick_start_ms) >= APP_EXIT_KICK_MS)
+                kick_on = false;
+            const float boost = kick_on ? APP_EXIT_KICK_MPS : 0;
             /* The latest frame lost the line, or the newest fresh path has grown old. */
             bool lost = !good.valid || good.session_id != status.session_id ||
                         status.vision_age_ms > APP_TUNE_FRAME_AGE_MS ||
@@ -292,7 +315,7 @@ void app_control_tick_isr(void) {
             status.speed_plan_mps = speed;
             status.lost = lost;
             if (ok)
-                ok = drive_wheels(dt, speed, omega);
+                ok = drive_wheels(dt, speed, omega, boost);
             if (!ok)
                 fault(failure);
         }

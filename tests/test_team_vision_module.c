@@ -92,6 +92,16 @@ int main(void) {
     assert(!team_vision_step(&frame, &params, 9, &out, NULL));
     assert(!team_vision_step(NULL, &params, 9, &out, NULL) && !team_vision_step(&frame, NULL, 9, &out, NULL));
     assert(!team_vision_step(&frame, &params, 9, NULL, NULL));
+    /* Element edge detection for the roundabout-exit kick (state 4 = exit). */
+    uint8_t prev = 0;
+    VisionElementDebug none = {0}, e3 = {3, 1, true}, e4 = {4, 1, true}, e0 = {0, 1, true};
+    assert(!vision_element_entered(&prev, &e3, 4) && prev == 3);
+    assert(!vision_element_entered(&prev, &none, 4) && prev == 3);   /* no element info: nothing changes */
+    assert(vision_element_entered(&prev, &e4, 4) && prev == 4);      /* 3 -> 4: the edge */
+    assert(!vision_element_entered(&prev, &e4, 4));                  /* staying in 4: no repeat */
+    assert(!vision_element_entered(&prev, &e0, 4) && prev == 0);
+    assert(vision_element_entered(&prev, &e4, 4));                   /* leaving and entering again kicks again */
+    assert(!vision_element_entered(&prev, &e3, 4));
     puts("PASS: teammate vision to ground path to pursuit sign, lost line, bad calibration and frame");
     return 0;
 }

@@ -14,6 +14,16 @@ typedef struct {
     bool available;
 } VisionElementDebug;
 
+/* True only on the frame where the vision element becomes `element` (it was something else before).
+ * `prev` is the caller's memory of the last element seen; a frame without element info changes nothing. */
+static inline bool vision_element_entered(uint8_t *prev, const VisionElementDebug *d, uint8_t element) {
+    if (!d->available)
+        return false;
+    bool entered = d->state == element && *prev != element;
+    *prev = d->state;
+    return entered;
+}
+
 typedef struct {
     uint32_t frame_id, capture_ms, session_id;
     /* valid: a path traced in this frame. reused_path: the line was lost and vision kept its last
