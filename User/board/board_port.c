@@ -110,20 +110,21 @@ static bool uart3_listen(uint32_t ms, char *out, unsigned max) {
 }
 
 bool board_uart3_to_115200(char *reply, unsigned size) {
+    /* 先按 9600 找模块：应答就把模块切到 115200 */
     uart_init(UART_3, 9600, DEBUG_UART_TX_PIN, DEBUG_UART_RX_PIN);
     uart_rx_interrupt(UART_3, 0);
     uart_write_buffer(UART_3, (const uint8_t *)"AT\r\n", 4);
-    if (!uart3_listen(200, reply, size) || !strstr(reply, "OK"))
-        return false;                                   /* 模块不认 AT */
-    uart_write_buffer(UART_3, (const uint8_t *)"AT+BAUD8\r\n", 11);
-    (void)uart3_listen(400, reply, size);
-    /* 模块已切到 115200：本机也跟着切，再握手确认一次 */
+    if (uart3_listen(200, reply, size) && strstr(reply, "OK")) {
+        uart_write_buffer(UART_3, (const uint8_t *)"AT+BAUD8\r\n", 11);
+        (void)uart3_listen(400, reply, size);
+    }
+    /* 不管是刚切的还是本来就 115200，在 115200 上握手确认 */
     uart_init(UART_3, 115200, DEBUG_UART_TX_PIN, DEBUG_UART_RX_PIN);
     uart_rx_interrupt(UART_3, 0);
     uart_write_buffer(UART_3, (const uint8_t *)"AT\r\n", 4);
     if (uart3_listen(300, reply, size) && strstr(reply, "OK"))
         return true;
-    uart_init(UART_3, 9600, DEBUG_UART_TX_PIN, DEBUG_UART_RX_PIN);   /* 失败退回 */
+    uart_init(UART_3, 9600, DEBUG_UART_TX_PIN, DEBUG_UART_RX_PIN);   /* 都失败：退回 9600 */
     return false;
 }
 
