@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 /* Bluetooth (HC-06 on UART3) picture transfer. The camera frame is halved in both directions (2x2 average)
- * and packed to 4 bit gray, so one picture is 2837 bytes: 0.25 s at 115200 baud, ~3 s at 9600.
+ * and packed to 4 bit gray, so one picture is 2837 bytes: ~3 s at the 9600 baud HC-06 default.
  *
  * Frame, little endian:
  *   AA 55 49 4D | fmt u8 (1 = gray4) | w u16 | h u16 | seq u16 | len u16 | payload | crc32 u32

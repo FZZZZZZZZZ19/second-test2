@@ -29,9 +29,10 @@
 #define APP_LATENCY_MAX_ROT_RAD 1.0f   /* gyro latency compensation is skipped beyond this rotation */
 /* Run start and vision loss. */
 /* Bluetooth picture transfer during start: seconds between two pictures. */
-#define APP_IMG_PERIOD_DEFAULT_S 3.0f
+#define APP_IMG_PERIOD_DEFAULT_S 6.0f
 #define APP_IMG_PERIOD_MIN_S 1.0f
 #define APP_IMG_PERIOD_MAX_S 60.0f
+#define APP_VOFA_PERIOD_MS 50u   /* one 20-byte JustFloat packet every 50 ms at 9600 baud */
 #define APP_TUNE_DEFAULT_S 10.0f
 #define APP_TUNE_MIN_S 0.5f
 #define APP_TUNE_MAX_S 30.0f

@@ -15,6 +15,8 @@ static MenuPage drawn_page;
 static uint32_t last_screen, last_image, last_vofa;
 static bool vofa_enabled, tune_active;
 static ImageTx img_tx; /* Bluetooth picture in flight; 2.8 KB */
+static uint8_t vofa_buf[20];   /* one VOFA packet queued for the non-blocking sender */
+static uint8_t vofa_len, vofa_pos;
 static VisionElementDebug tune_element;
 static uint32_t tune_request_session;
 static char message[27] = "U/D OK; K1 back";
@@ -277,14 +279,23 @@ void debug_view_poll(const ControlSnapshot *s) {
     action(a, s);
     /* VOFA also streams while a start / track tune run is following the path: target vs measured wheel
      * speed shows whether jitter comes from the command (targets) or from the wheel loop (measured). */
-    /* A picture owns UART3 while it is in flight: its bytes go out as the port frees up (never waiting), and
-     * VOFA packets pause so the two streams never mix. */
-    (void)image_tx_pump(&img_tx, board_uart3_tx_ready, board_uart3_put, 16);
-    bool stream = (vofa_enabled || (tune_active && s->mode == RUN_TUNE_RUNNING)) && !image_tx_busy(&img_tx);
-    if (stream && now - last_vofa >= 20) {
+    /* UART3 is shared by the picture and VOFA. Both are fed a few bytes per pass and never wait: at 9600 a
+     * blocking 20-byte write would cost ~20 ms of the main loop. A picture has priority; VOFA resumes after it. */
+    if (image_tx_busy(&img_tx))
+        (void)image_tx_pump(&img_tx, board_uart3_tx_ready, board_uart3_put, 16);
+    else
+        while (vofa_pos < vofa_len && board_uart3_tx_ready())
+            board_uart3_put(vofa_buf[vofa_pos++]);
+    /* 9600 baud carries ~960 B/s: while picture transfer is on, VOFA would starve the pictures. */
+    bool img_tx_on = (g_app_param.flags & APP_FLAG_IMG_TX) != 0;
+    bool stream = (vofa_enabled || (tune_active && s->mode == RUN_TUNE_RUNNING)) &&
+                  !image_tx_busy(&img_tx) && !img_tx_on;
+    /* 20 bytes per packet at 9600 baud: 50 ms keeps the link at ~40% so pictures still fit. */
+    if (stream && vofa_pos >= vofa_len && now - last_vofa >= APP_VOFA_PERIOD_MS) {
         last_vofa = now;
-        uint8_t packet[20]; vofa_pack(s, packet);
-        uart_write_buffer(UART_3, packet, sizeof packet);
+        vofa_pack(s, vofa_buf);
+        vofa_len = sizeof vofa_buf;
+        vofa_pos = 0;
     }
     if (now - last_screen >= 100 || menu.page != drawn_page) {
         last_screen = now; render(s, now);

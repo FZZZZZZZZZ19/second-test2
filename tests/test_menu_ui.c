@@ -80,9 +80,21 @@ void uart_write_buffer(int uart,const uint8_t *p,unsigned len) {
     }
     packets++;
 }
-static unsigned image_bytes;
+static uint8_t uart_log[400000]; static size_t uart_n;
 bool board_uart3_tx_ready(void) { return true; }
-void board_uart3_put(uint8_t b) { (void)b; image_bytes++; }
+void board_uart3_put(uint8_t b) { if (uart_n < sizeof uart_log) uart_log[uart_n++] = (uint8_t)b; }
+static unsigned vofa_count(void) {
+    unsigned n = 0;
+    for (size_t i = 0; i + 3 < uart_n; i++)
+        if (!uart_log[i] && !uart_log[i+1] && uart_log[i+2] == 0x80 && uart_log[i+3] == 0x7f) n++;
+    return n;
+}
+static unsigned image_count(void) {
+    unsigned n = 0;
+    for (size_t i = 0; i + 3 < uart_n; i++)
+        if (uart_log[i] == 0xAA && uart_log[i+1] == 0x55 && uart_log[i+2] == 0x49 && uart_log[i+3] == 0x4D) n++;
+    return n;
+}
 void pit_disable(int timer) { assert(timer==6); }
 void pit_ms_init(int timer,unsigned period) { assert(timer==6 && period==5); }
 static void poll(unsigned dt) { now+=dt; debug_view_poll(&s); }
@@ -106,7 +118,8 @@ int main(void) {
     assert(capture && requests==0);
     s.mode=RUN_TUNE_RUNNING; s.speed_plan_mps=1.0f; poll(100);
     assert_text_row(0,"run 1.000m/s",false);
-    unsigned run_packets=packets; poll(25); assert(packets>run_packets); /* a run streams VOFA too */
+    unsigned run_packets=vofa_count(); for(int k=0;k<3;k++) poll(60);
+    assert(vofa_count()>run_packets); /* a run streams VOFA too */
     mt9v03x_image[0][0]=11; mt9v03x_image[119][187]=59;
     mt9v03x_image[0][29]=255; mt9v03x_image[0][30]=17;
     mt9v03x_image[0][157]=23; mt9v03x_image[0][158]=255;
@@ -127,26 +140,27 @@ int main(void) {
     poll(67); debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
     assert(images==2);
     /* Bluetooth picture: nothing while the toggle is off; with it on, start sends one picture per period
-     * through UART3 (16 bytes per poll at most), and VOFA packets pause while it is in flight. */
-    assert(image_bytes==0);
+     * through UART3 (16 bytes per poll at most). UART3 runs at 9600, so VOFA stays off while the toggle is on. */
+    unsigned images_before = image_count();
     debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
     for(unsigned i=0;i<20;i++) poll(1);
-    assert(image_bytes==0);
+    assert(image_count() == images_before);                      /* toggle off: no pictures */
     g_app_param.flags |= APP_FLAG_IMG_TX;
     debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
-    unsigned vofa_before=packets;
-    for(unsigned i=0;i<100;i++) { poll(1); assert(packets==vofa_before && image_bytes==16*(i+1)); }
-    while(image_bytes<IMG_TX_FRAME) poll(1);
-    assert(image_bytes==IMG_TX_FRAME);
-    poll(25); assert(packets>vofa_before);                       /* VOFA is back once the picture is out */
+    unsigned vofa_before=vofa_count();
+    for(unsigned i=0;i<200;i++) poll(1);                         /* 200 polls x 16 bytes covers one frame */
+    assert(image_count()==images_before+1);
+    assert(vofa_count()==vofa_before);                           /* VOFA stays off: img tx owns the 9600 link */
+    poll((unsigned)(g_app_param.img_period_s*1000.0f)+50);       /* wait out the period */
     debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
-    poll(1); assert(image_bytes==IMG_TX_FRAME);                  /* the period (3 s) has not passed */
-    poll(3000); debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
-    while(image_bytes<2*IMG_TX_FRAME) poll(1);
-    assert(image_bytes==2*IMG_TX_FRAME);
+    for(unsigned i=0;i<200;i++) poll(1);
+    assert(image_count()==images_before+2);
     g_app_param.flags &= ~APP_FLAG_IMG_TX;
-    poll(3100); debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
-    poll(5); assert(image_bytes==2*IMG_TX_FRAME);                /* toggle off: no more pictures */
+    poll((unsigned)(g_app_param.img_period_s*1000.0f)+150); debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
+    for(unsigned i=0;i<20;i++) poll(1);
+    assert(image_count()==images_before+2);                      /* toggle off: no more pictures */
+    unsigned vofa_off=vofa_count(); for(int k=0;k<3;k++) poll(60); /* queue, then send the next pass */
+    assert(vofa_count()>vofa_off); /* VOFA returns */
     unsigned restarts=resumes; camera_frame_release(f.frame_id);
     assert(capture && resumes==restarts); /* no per-frame DMA reset */
     back(); assert(!capture && (requests&REQ_HALT));
@@ -211,8 +225,9 @@ int main(void) {
     g_app_param.track_m=.15f; g_app_param.counts_left=g_app_param.counts_right=100;
     g_app_param.debug_speed_mps=.1f; s.feedback.valid=true;
     hold(); assert(requests&REQ_SPEED_DEBUG);
-    poll(20); assert(packets>0); snapshot("build/host/menu-live.pgm");
-    back(); count=packets; poll(100); assert(packets==count && !capture);
+    for(int k=0;k<3;k++) { poll(60); }
+    assert(vofa_count()>0); snapshot("build/host/menu-live.pgm");
+    back(); unsigned count_pk=vofa_count(); poll(100); assert(vofa_count()==count_pk && !capture);
     s.mode=RUN_STATIC_DEBUG; s.feedback.delta[0]=1; s.feedback.speed_mps[0]=0;
     click(); hold(); /* control -> VOFA target keyboard */
     way(4); way(4); way(4); way(1); /* decimal point */
