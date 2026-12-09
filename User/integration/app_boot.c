@@ -39,6 +39,7 @@ void app_main_poll(void) {
         team_vision_reset();
         last_element = 0;
     }
+    board_uart3_rx_poll();
     FrameView frame;
     if (camera_frame_acquire(&frame)) {
         VisionPoint preview[3];

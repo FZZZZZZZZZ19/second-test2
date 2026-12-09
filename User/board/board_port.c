@@ -88,6 +88,18 @@ uint8_t board_key_code(void) {
     return (uint8_t)((gpio_get_level(B14) << 2) | (gpio_get_level(B12) << 1) | gpio_get_level(D8));
 }
 static bool uart3_fast;   /* the link ended up at 115200 */
+static volatile uint32_t uart3_rx_bytes;
+
+/* 轮询取走 RX 并计数。zf 的 RX 中断在协商结束后保持关闭，收到的数据本程序不使用。 */
+void board_uart3_rx_poll(void) {
+    while (USART3->STATR & USART_FLAG_RXNE) {
+        (void)USART3->DATAR;
+        uart3_rx_bytes++;
+    }
+}
+uint32_t board_uart3_rx_bytes(void) {
+    return uart3_rx_bytes;
+}
 
 /* 轮询读取，直到收到 "OK" 或超时。RX 中断在协商期间关闭，避免应答被中断搬走。 */
 static bool uart3_wait_ok(uint32_t timeout_ms) {
@@ -125,7 +137,7 @@ static bool uart3_ask(uint32_t baud, const char *cmd, unsigned len, uint32_t tim
 bool board_uart3_autobaud(bool force_9600) {
     if (force_9600) {                 /* 菜单里强制 9600：不做任何 AT 交互 */
         uart_init(UART_3, 9600, DEBUG_UART_TX_PIN, DEBUG_UART_RX_PIN);
-        uart_rx_interrupt(UART_3, 1);
+        uart_rx_interrupt(UART_3, 0);
         uart3_fast = false;
         return false;
     }
@@ -136,18 +148,18 @@ bool board_uart3_autobaud(bool force_9600) {
         (void)uart3_ask(9600, "AT+BAUD8\r\n", 11, 300);
         if (uart3_ask(115200, "AT\r\n", 4, 150)) {
             uart3_fast = true;
-            uart_rx_interrupt(UART_3, 1);
+            uart_rx_interrupt(UART_3, 0);
             return true;
         }
         break;                       /* 改口失败：按 9600 继续，功能可用但慢 */
     }
     if (uart3_ask(115200, "AT\r\n", 4, 150)) {
         uart3_fast = true;
-        uart_rx_interrupt(UART_3, 1);
+        uart_rx_interrupt(UART_3, 0);
         return true;
     }
     uart_init(UART_3, 9600, DEBUG_UART_TX_PIN, DEBUG_UART_RX_PIN);
-    uart_rx_interrupt(UART_3, 1);
+    uart_rx_interrupt(UART_3, 0);      /* 由 board_uart3_rx_poll() 轮询计数 */
     uart3_fast = false;
     return false;
 }

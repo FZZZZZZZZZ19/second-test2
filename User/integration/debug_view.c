@@ -157,6 +157,8 @@ static void render(const ControlSnapshot *s, uint32_t now) {
             styled_line(1+i*2,text,2,i==menu.selected);
         }
         line(6, message);
+        snprintf(text, sizeof text, "uart rx %lu", (unsigned long)board_uart3_rx_bytes());
+        line(8, text);
         line(7, "U/D OK K1:BACK"); return;
     }
     if (menu.page == MENU_TUNE_IMAGE) {

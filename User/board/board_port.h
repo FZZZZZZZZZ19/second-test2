@@ -28,5 +28,8 @@ uint8_t board_key_code(void);
 bool board_uart3_autobaud(bool force_9600);
 bool board_uart3_fast(void);
 bool board_uart3_tx_ready(void);
+/* UART3 收到的字节总数：用来确认模块 TX 是否真的接到 PB11。 */
+void board_uart3_rx_poll(void);
+uint32_t board_uart3_rx_bytes(void);
 void board_uart3_put(uint8_t byte);
 #endif
