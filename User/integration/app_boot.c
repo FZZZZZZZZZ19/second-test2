@@ -12,6 +12,11 @@ static uint8_t last_element;
 static uint8_t sent_state = 0xff, sent_flag = 0xff; /* 上次回传过的状态机数值，变了才发 */     /* vision element of the previous frame, for the roundabout-exit kick */
 bool app_boot_init(void) {
     board_clock_init();
+    {
+        /* 标志位记住模块当前是 9600 还是已被改成 115200 */
+        uint32_t baud = (g_app_param.flags & APP_FLAG_UART3_9600) ? 9600u : 115200u;
+        uart_init(DEBUG_UART_INDEX, baud, DEBUG_UART_TX_PIN, DEBUG_UART_RX_PIN);
+    }
     board_uart3_own_rx();   /* 串口命令由本程序解析 */
     board_controls_init();
     param_defaults(&g_app_param);

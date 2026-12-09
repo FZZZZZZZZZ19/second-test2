@@ -82,6 +82,7 @@ void uart_write_buffer(int uart,const uint8_t *p,unsigned len) {
 }
 static uint8_t uart_log[400000]; static size_t uart_n;
 bool board_uart3_tx_ready(void) { return true; }
+bool board_uart3_to_115200(char *reply, unsigned size) { (void)reply; (void)size; return false; }
 void board_uart3_put(uint8_t b) { if (uart_n < sizeof uart_log) uart_log[uart_n++] = (uint8_t)b; }
 static unsigned vofa_count(void) {
     unsigned n = 0;

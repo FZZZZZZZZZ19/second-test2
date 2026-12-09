@@ -194,7 +194,7 @@ int main(void) {
 
     /* control page actions. */
     pick(&m, "control"); way(&m, 1);
-    assert(m.page == MENU_CONTROL && menu_count(&m) == 14);
+    assert(m.page == MENU_CONTROL && menu_count(&m) == 15);
     pick(&m, "run 30"); assert(menu_confirm(&m) == MENU_RUN30 && m.page == MENU_LIVE);
     assert(menu_count(&m) == 2 && !strcmp(menu_label(&m, 0), "stop"));
     assert(way(&m, 3) == MENU_STOP && m.page == MENU_CONTROL);
@@ -211,6 +211,7 @@ int main(void) {
     pick(&m, "gyro sign"); assert(menu_confirm(&m) == MENU_GYRO_SIGN);
     pick(&m, "img tx"); assert(menu_confirm(&m) == MENU_IMG_TX_TOGGLE);
     pick(&m, "remote"); assert(menu_confirm(&m) == MENU_REMOTE);
+    pick(&m, "hc06 115200"); assert(menu_confirm(&m) == MENU_HC06_115200);
     pick(&m, "gyro view"); assert(menu_confirm(&m) == MENU_NONE && m.page == MENU_GYRO_VIEW);
     assert(menu_confirm(&m) == MENU_GYRO_ZERO);
     assert(way(&m, 3) == MENU_NONE && m.page == MENU_CONTROL);

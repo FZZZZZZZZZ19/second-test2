@@ -164,6 +164,19 @@ static void action(MenuAction a, const ControlSnapshot *s) {
         }
         break;
     }
+    case MENU_HC06_115200: {
+        if (s->mode != RUN_STATIC_DEBUG) { note("stop first"); break; }
+        char reply[40];
+        if (board_uart3_to_115200(reply, sizeof reply)) {
+            AppParam c = g_app_param;
+            c.flags &= ~APP_FLAG_UART3_9600;      /* 记住模块已经是 115200 */
+            (void)save_parameters(&c, s);
+            note("hc06 115200 ok");
+        } else {
+            note(reply[0] ? reply : "no AT reply");
+        }
+        break;
+    }
     case MENU_REMOTE:
         if (s->mode != RUN_STATIC_DEBUG) { note("stop first"); break; }
         app_exchange_request(REQ_REMOTE);

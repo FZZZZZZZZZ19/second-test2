@@ -95,6 +95,38 @@ static uint8_t cmd_len;
 static volatile char last_cmd;
 static volatile uint32_t last_cmd_ms;
 
+/* 读串口直到超时，把收到的字符存进 out；返回是否收到任何内容。 */
+static bool uart3_listen(uint32_t ms, char *out, unsigned max) {
+    unsigned n = 0;
+    out[0] = 0;
+    for (uint32_t t = 0; t < ms; t++) {
+        while (USART3->STATR & USART_FLAG_RXNE) {
+            char c = (char)(USART3->DATAR & 0xff);
+            if (n < max - 1) { out[n++] = c; out[n] = 0; }
+        }
+        system_delay_ms(1);
+    }
+    return n > 0;
+}
+
+bool board_uart3_to_115200(char *reply, unsigned size) {
+    uart_init(UART_3, 9600, DEBUG_UART_TX_PIN, DEBUG_UART_RX_PIN);
+    uart_rx_interrupt(UART_3, 0);
+    uart_write_buffer(UART_3, (const uint8_t *)"AT\r\n", 4);
+    if (!uart3_listen(200, reply, size) || !strstr(reply, "OK"))
+        return false;                                   /* 模块不认 AT */
+    uart_write_buffer(UART_3, (const uint8_t *)"AT+BAUD8\r\n", 11);
+    (void)uart3_listen(400, reply, size);
+    /* 模块已切到 115200：本机也跟着切，再握手确认一次 */
+    uart_init(UART_3, 115200, DEBUG_UART_TX_PIN, DEBUG_UART_RX_PIN);
+    uart_rx_interrupt(UART_3, 0);
+    uart_write_buffer(UART_3, (const uint8_t *)"AT\r\n", 4);
+    if (uart3_listen(300, reply, size) && strstr(reply, "OK"))
+        return true;
+    uart_init(UART_3, 9600, DEBUG_UART_TX_PIN, DEBUG_UART_RX_PIN);   /* 失败退回 */
+    return false;
+}
+
 void board_uart3_own_rx(void) {
     uart_rx_interrupt(UART_3, 0);   /* zf 的调试 FIFO 不再抢数据 */
 }
