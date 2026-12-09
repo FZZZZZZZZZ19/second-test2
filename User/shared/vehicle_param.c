@@ -14,8 +14,10 @@ _Static_assert(PARAM_FLOAT_COUNT <= UINT8_MAX, "float count fits in one byte");
  * Schema 17 (V1.8.x) is still read once so that measured geometry, camera calibration and
  * wheel-speed tuning survive. */
 /* Schema 23 appends img_period_s; schemas 21 and 22 (36 and 38 floats) are still read. */
-enum { PARAM_SCHEMA = 23, SCHEMA_22 = 22, SCHEMA_21 = 21, FLOATS_22 = 38, FLOATS_21 = 36, LEGACY_SCHEMA = 17 };
-_Static_assert(PARAM_FLOAT_COUNT == FLOATS_22 + 1, "schema 23 appends exactly one float");
+/* Schema 24 appends remote_duty; 21-23 are still read. */
+enum { PARAM_SCHEMA = 24, SCHEMA_23 = 23, SCHEMA_22 = 22, SCHEMA_21 = 21,
+       FLOATS_23 = 39, FLOATS_22 = 38, FLOATS_21 = 36, LEGACY_SCHEMA = 17 };
+_Static_assert(PARAM_FLOAT_COUNT == FLOATS_23 + 1, "schema 24 appends exactly one float");
 void param_defaults(AppParam *p) {
     memset(p, 0, sizeof(*p));
     control_param_defaults(p);
@@ -67,7 +69,8 @@ static bool validate_param(const AppParam *p, bool allow_missing) {
         return false;
     if (p->vision_center_px < 0 || p->vision_center_px > (float)(APP_WIDTH - 1) ||
         p->roundabout_hold_ms < 0 || p->roundabout_hold_ms > 5000 ||
-        p->img_period_s < APP_IMG_PERIOD_MIN_S || p->img_period_s > APP_IMG_PERIOD_MAX_S)
+        p->img_period_s < APP_IMG_PERIOD_MIN_S || p->img_period_s > APP_IMG_PERIOD_MAX_S ||
+        p->remote_duty < APP_REMOTE_DUTY_MIN || p->remote_duty > .8f)
         return false;
     if (p->flags & ~APP_FLAG_MASK)
         return false;
@@ -196,8 +199,9 @@ bool param_decode(const uint8_t in[APP_PARAM_RECORD_BYTES], AppParam *p, uint32_
     if (schema == LEGACY_SCHEMA) {
         if (!decode_legacy(in, &candidate))
             return false;
-    } else if (schema == PARAM_SCHEMA || schema == SCHEMA_22 || schema == SCHEMA_21) {
+    } else if (schema == PARAM_SCHEMA || schema == SCHEMA_23 || schema == SCHEMA_22 || schema == SCHEMA_21) {
         const unsigned stored = schema == PARAM_SCHEMA ? PARAM_FLOAT_COUNT :
+                                schema == SCHEMA_23 ? FLOATS_23 :
                                 schema == SCHEMA_22 ? FLOATS_22 : FLOATS_21;
         if (get32(in + 12) != stored)
             return false;

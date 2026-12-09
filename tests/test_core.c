@@ -126,8 +126,7 @@ int main(void) {
     assert(!param_decode(old21, &q, &seq)); /* schema 21 with the schema 22 float count */
     param_defaults(&p);
 
-    /* Schema 23 appends img_period_s and the IMG_TX flag; a schema 22 record (38 floats) still loads with
-     * the 3 s default and the toggle off. */
+    /* Schema 24 appends remote_duty; a schema 23 record (39 floats) still loads with the default. */
     p.img_period_s = 7; p.flags |= APP_FLAG_IMG_TX; p.vision_center_px = 91;
     assert(param_encode(&p, 12, rec) && param_decode(rec, &q, &seq) && seq == 12);
     assert(q.img_period_s == 7 && (q.flags & APP_FLAG_IMG_TX) && memcmp(&p, &q, sizeof p) == 0);

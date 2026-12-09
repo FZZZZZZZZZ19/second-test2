@@ -376,7 +376,7 @@ void app_control_tick_isr(void) {
     } else if (status.mode == RUN_REMOTE) {
         uint32_t age = 0;
         char cmd = board_uart3_last_command(&age);
-        const float d = g_app_param.duty_limit;
+        const float d = g_app_param.remote_duty;   /* 遥控专用占空比 */
         if (cmd == 'P' && age <= APP_REMOTE_TIMEOUT_MS) {
             /* 交回巡线：相机打开后按主菜单 start 的流程走 */
             (void)camera_frame_set_running(true);

@@ -46,5 +46,6 @@ static inline void control_param_defaults(AppParam *p) {
     p->vision_center_px = (float)(APP_WIDTH / 2);
     p->roundabout_hold_ms = 1000.0f;
     p->img_period_s = APP_IMG_PERIOD_DEFAULT_S;
+    p->remote_duty = APP_REMOTE_DUTY_DEFAULT;
 }
 #endif

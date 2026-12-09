@@ -130,7 +130,7 @@ int main(void) {
 
     /* control parameters (speed loop, tuning, yaw gains, img period). */
     pick(&m, "control"); way(&m, 1);
-    assert(m.page == MENU_PARAMS && !strcmp(menu_title(&m), "control parameters") && menu_count(&m) == 11);
+    assert(m.page == MENU_PARAMS && !strcmp(menu_title(&m), "control parameters") && menu_count(&m) == 12);
     assert(edit_field(&m, &p, "speed Kp", "0.8") && fabsf(p.speed_kp - .8f) < 1e-6f);
     assert(edit_field(&m, &p, "duty limit 0..0.8", "0.5") && fabsf(p.duty_limit - .5f) < 1e-6f);
     assert(!edit_field(&m, &p, "duty limit 0..0.8", "0.9"));
@@ -141,6 +141,9 @@ int main(void) {
     assert(edit_field(&m, &p, "yaw Ki", "1"));
     assert(p.img_period_s == 4 && edit_field(&m, &p, "img period s", "5") && p.img_period_s == 5);
     assert(!edit_field(&m, &p, "img period s", "0.5") && !edit_field(&m, &p, "img period s", "61") && p.img_period_s == 5);
+    assert(edit_field(&m, &p, "remote duty", "0.4") && fabsf(p.remote_duty - .4f) < 1e-6f);
+    assert(!edit_field(&m, &p, "remote duty", "0.9") && fabsf(p.remote_duty - .4f) < 1e-6f);
+    p.remote_duty = APP_REMOTE_DUTY_DEFAULT;
     p.img_period_s = APP_IMG_PERIOD_DEFAULT_S;
     p.yaw_kp = APP_YAW_KP_DEFAULT;
     assert(param_valid(&p));
