@@ -4,20 +4,21 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Bluetooth (HC-06 on UART3) picture transfer. The camera frame is halved in both directions (2x2 average)
- * and packed to 4 bit gray, so one picture is 2837 bytes: ~3 s at the 9600 baud HC-06 default.
+/* Bluetooth (HC-06 on UART3) picture transfer. The camera frame is reduced 4x in both directions
+ * (2x horizontally, 4x vertically) and packed to 4 bit gray: 1427 bytes per picture (~1.5 s at the fixed
+ * 9600 link). A shorter frame is much less likely to lose a byte mid-flight, which drops the picture.
  *
  * Frame, little endian:
  *   AA 55 49 4D | fmt u8 (1 = gray4) | w u16 | h u16 | seq u16 | len u16 | payload | crc32 u32
  * payload: row by row, two pixels per byte, first pixel in the high nibble, 0 = black .. 15 = white.
  * crc32 (the standard CRC-32, as zlib) covers everything before it, magic included. */
-#define IMG_TX_W (APP_WIDTH / 2u)
-#define IMG_TX_H (APP_HEIGHT / 2u)
+#define IMG_TX_W (APP_WIDTH / 2u)   /* even: two pixels are packed per byte */
+#define IMG_TX_H (APP_HEIGHT / 4u)
 #define IMG_TX_PAYLOAD (IMG_TX_W * IMG_TX_H / 2u)
 #define IMG_TX_HEADER 13u
 #define IMG_TX_FRAME (IMG_TX_HEADER + IMG_TX_PAYLOAD + 4u)
 #define IMG_TX_FORMAT_GRAY4 1u
-_Static_assert(APP_WIDTH % 4u == 0 && APP_HEIGHT % 2u == 0, "2x decimation and nibble packing need even sizes");
+_Static_assert(IMG_TX_W % 2u == 0, "nibble packing needs an even width");
 
 typedef struct {
     uint8_t buf[IMG_TX_FRAME];

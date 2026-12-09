@@ -18,7 +18,7 @@ int main(void) {
     for (unsigned y = 0; y < APP_HEIGHT; y++)
         for (unsigned x = 0; x < APP_WIDTH; x++)
             pixels[y][x] = (uint8_t)x;               /* gray ramp across the columns */
-    assert(IMG_TX_FRAME == 13 + 94 * 60 / 2 + 4);
+    assert(IMG_TX_FRAME == 13 + IMG_TX_W * IMG_TX_H / 2 + 4);
 
     /* Due immediately the first time, then once the period has passed. */
     assert(image_tx_due(&t, 1000, 3.0f) && !image_tx_due(&t, 1000, 0) && !image_tx_due(&t, 1000, -1));
@@ -39,16 +39,22 @@ int main(void) {
 
     /* Frame layout. */
     assert(wire[0] == 0xAA && wire[1] == 0x55 && wire[2] == 0x49 && wire[3] == 0x4D);
-    assert(wire[4] == IMG_TX_FORMAT_GRAY4 && wire[5] == 94 && wire[6] == 0 && wire[7] == 60 && wire[8] == 0);
+    assert(wire[4] == IMG_TX_FORMAT_GRAY4 &&
+           (unsigned)(wire[5] | (wire[6] << 8)) == IMG_TX_W &&
+           (unsigned)(wire[7] | (wire[8] << 8)) == IMG_TX_H);
     assert(wire[9] == 1 && wire[10] == 0);                                  /* seq 1 */
     assert((unsigned)(wire[11] | (wire[12] << 8)) == IMG_TX_PAYLOAD);
     assert(rd32(wire + IMG_TX_FRAME - 4) == app_crc32(wire, IMG_TX_FRAME - 4));
-    /* Ramp: output pixel x averages source columns 2x and 2x+1, then keeps the top 4 bit. */
+    /* Ramp: output pixel x is the 2x4 mean of source columns 2x..2x+1, then the top 4 bit. */
     const uint8_t *row0 = wire + IMG_TX_HEADER;
     for (unsigned x = 0; x < IMG_TX_W; x++) {
-        unsigned avg = (2 * x + 2 * x + 1) / 2, want = avg >> 4;
+        unsigned sum = 0;
+        for (unsigned dy = 0; dy < 4; dy++)
+            for (unsigned dx = 0; dx < 2; dx++)
+                sum += pixels[dy][2 * x + dx];
+        unsigned want = sum >> 7;
         unsigned got = (x & 1) ? (row0[x / 2] & 15) : (row0[x / 2] >> 4);
-        assert(got == want || got + 1 == want); /* the 4-sample mean floors once more */
+        assert(got == want);
     }
 
     /* The picture is copied: changing the source afterwards does not change what was queued. */

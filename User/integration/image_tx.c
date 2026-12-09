@@ -41,12 +41,15 @@ bool image_tx_begin(ImageTx *t, const uint8_t *pixels, unsigned w, unsigned h, u
     put16(b + 11, IMG_TX_PAYLOAD);
     uint8_t *out = b + IMG_TX_HEADER;
     for (unsigned y = 0; y < IMG_TX_H; y++) {
-        const uint8_t *r0 = pixels + (2 * y) * stride, *r1 = r0 + stride;
+        const uint8_t *rows = pixels + (4 * y) * stride;
         for (unsigned x = 0; x < IMG_TX_W; x += 2) {
             unsigned n[2];
             for (unsigned k = 0; k < 2; k++) {
-                unsigned sx = 2 * (x + k);
-                n[k] = ((unsigned)r0[sx] + r0[sx + 1] + r1[sx] + r1[sx + 1]) >> 6; /* mean of 4, then >> 4 */
+                unsigned sx = 2 * (x + k), sum = 0;
+                for (unsigned dy = 0; dy < 4; dy++)
+                    for (unsigned dx = 0; dx < 2; dx++)
+                        sum += rows[dy * stride + sx + dx];
+                n[k] = sum >> 7; /* mean of 8 pixels (192 max), then >> 4 for the nibble */
             }
             *out++ = (uint8_t)((n[0] << 4) | n[1]);
         }
