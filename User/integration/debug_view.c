@@ -15,6 +15,7 @@ static MenuPage drawn_page;
 static uint32_t last_screen, last_image, last_vofa;
 static bool vofa_enabled, tune_active;
 static ImageTx img_tx; /* Bluetooth picture in flight; 2.8 KB */
+static unsigned pics_sent;   /* pictures handed to the UART since boot (on-screen check) */
 static uint8_t vofa_buf[20];   /* one VOFA packet queued for the non-blocking sender */
 static uint8_t vofa_len, vofa_pos;
 static VisionElementDebug tune_element;
@@ -172,6 +173,9 @@ static void render(const ControlSnapshot *s, uint32_t now) {
                 }
             }
             line(0,text);
+            snprintf(text, sizeof text, "pic %u %s", pics_sent,
+                     g_app_param.flags & APP_FLAG_IMG_TX ? "TX" : "off");
+            line(1, text);
         } else if (s->mode == RUN_TUNE_WAIT && s->reason == STOP_VISION)
             line(0,"track lost retry");
         else line(0,message);
@@ -306,8 +310,9 @@ void debug_view_frame(const FrameView *f, const ControlSnapshot *s, const Vision
     uint32_t now = board_time_ms();
     /* Pictures only while start is running (main-menu start, not track tune) and the control toggle is on. */
     if (tune_active && menu.parent == MENU_MAIN && s->mode == RUN_TUNE_RUNNING) {
-        if ((g_app_param.flags & APP_FLAG_IMG_TX) && image_tx_due(&img_tx, now, g_app_param.img_period_s))
-            (void)image_tx_begin(&img_tx, f->pixels, f->width, f->height, f->stride, now);
+        if ((g_app_param.flags & APP_FLAG_IMG_TX) && image_tx_due(&img_tx, now, g_app_param.img_period_s) &&
+            image_tx_begin(&img_tx, f->pixels, f->width, f->height, f->stride, now))
+            pics_sent++;
     } else
         image_tx_rearm(&img_tx);
     bool tune_preview = menu.page == MENU_TUNE_IMAGE && tune_active &&
