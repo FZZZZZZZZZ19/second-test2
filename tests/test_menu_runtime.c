@@ -35,6 +35,7 @@ void motor_apply(float l, float r, float bl, float br) { duty[0] = l; duty[1] = 
 void motor_apply_forward(float l, float r) { motor_apply(l, r, 0, 0); }
 /* 遥控/巡线切换用到的接口 */
 char remote_cmd; uint32_t remote_age = UINT32_MAX;
+void board_uart3_own_rx(void) {}
 char board_uart3_last_command(uint32_t *age_ms) { if (age_ms) *age_ms = remote_age; return remote_cmd; }
 bool camera_frame_set_running(bool running) { (void)running; return true; }
 static uint32_t published_requests;
@@ -161,6 +162,11 @@ static void check_remote(void) {
     assert(duty[0] > 0 && brake[1] > 0 && duty[1] == 0);
     remote_age = APP_REMOTE_TIMEOUT_MS + 1; tick(0);                        /* 超时停车 */
     assert(duty[0] == 0 && duty[1] == 0 && brake[0] == 0 && brake[1] == 0);
+    remote_cmd = 'F'; remote_age = 0; tick(0);
+    remote_cmd = 'X'; remote_age = 0; tick(0);                              /* STOP：立即回静止 */
+    assert(output.mode == RUN_STATIC_DEBUG && output.reason == STOP_LOCAL);
+    assert(duty[0] == 0 && duty[1] == 0 && brake[0] == 0 && brake[1] == 0);
+    tick(REQ_REMOTE); assert(output.mode == RUN_REMOTE);
     remote_cmd = 'P'; remote_age = 0; tick(0);                              /* 交回巡线 */
     assert((take_published_requests() & REQ_TRACK_START) != 0);
     tick(REQ_HALT);

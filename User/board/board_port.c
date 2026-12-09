@@ -95,6 +95,10 @@ static uint8_t cmd_len;
 static volatile char last_cmd;
 static volatile uint32_t last_cmd_ms;
 
+void board_uart3_own_rx(void) {
+    uart_rx_interrupt(UART_3, 0);   /* zf 的调试 FIFO 不再抢数据 */
+}
+
 void board_uart3_rx_poll(void) {
     while (USART3->STATR & USART_FLAG_RXNE) {
         char c = (char)(USART3->DATAR & 0xff);

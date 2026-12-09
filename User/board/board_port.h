@@ -25,6 +25,7 @@ uint8_t board_key_code(void);
 /* UART3 (VOFA / HC-06) byte access that never waits: put only after tx_ready() is true. */
 bool board_uart3_tx_ready(void);
 /* 取走 UART3 收到的字节（本程序不使用接收数据，只防止缓冲溢出）。 */
+void board_uart3_own_rx(void);   /* 关闭逐飞的 RX 中断，收到的字节交给 board_uart3_rx_poll */
 void board_uart3_rx_poll(void);
 /* 最近一条命令（F/B/L/R/S/P）与它的年龄；没收到过命令时返回 0。 */
 char board_uart3_last_command(uint32_t *age_ms);

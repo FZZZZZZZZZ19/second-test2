@@ -168,6 +168,20 @@ void app_control_tick_isr(void) {
         }
     }
     status.vision_age_ms = good.valid ? now - good.capture_ms : UINT32_MAX;
+    /* 上位机 STOP：巡线、遥控、等待中都能立即停车 */
+    {
+        uint32_t age = 0;
+        char cmd = board_uart3_last_command(&age);
+        bool busy_mode = status.mode == RUN_TUNE_RUNNING || status.mode == RUN_TUNE_WAIT ||
+                         status.mode == RUN_REMOTE;
+        if (cmd == 'X' && age <= APP_REMOTE_TIMEOUT_MS && busy_mode) {
+            motor_brake_zero();
+            clear_outputs();
+            status.mode = RUN_STATIC_DEBUG;
+            status.reason = STOP_LOCAL;
+            status.session_id++;
+        }
+    }
     uint32_t requests = app_exchange_take_requests();
     if (requests & REQ_HALT) {
         motor_brake_zero();

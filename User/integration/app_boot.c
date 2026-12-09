@@ -12,6 +12,7 @@ static uint8_t last_element;
 static uint8_t sent_state = 0xff, sent_flag = 0xff; /* 上次回传过的状态机数值，变了才发 */     /* vision element of the previous frame, for the roundabout-exit kick */
 bool app_boot_init(void) {
     board_clock_init();
+    board_uart3_own_rx();   /* 串口命令由本程序解析 */
     board_controls_init();
     param_defaults(&g_app_param);
     (void)param_store_load(&g_app_param);

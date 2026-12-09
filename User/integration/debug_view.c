@@ -337,7 +337,9 @@ void debug_view_frame(const FrameView *f, const ControlSnapshot *s, const Vision
                       VisionElementDebug element_debug) {
     uint32_t now = board_time_ms();
     /* Pictures only while start is running (main-menu start, not track tune) and the control toggle is on. */
-    if (tune_active && menu.parent == MENU_MAIN && s->mode == RUN_TUNE_RUNNING) {
+    bool picture_ok = (tune_active && menu.parent == MENU_MAIN && s->mode == RUN_TUNE_RUNNING) ||
+                      s->mode == RUN_REMOTE;
+    if (picture_ok) {
         if ((g_app_param.flags & APP_FLAG_IMG_TX) && msg_count == 0 &&
             image_tx_due(&img_tx, now, g_app_param.img_period_s))
             (void)image_tx_begin(&img_tx, f->pixels, f->width, f->height, f->stride, now);
