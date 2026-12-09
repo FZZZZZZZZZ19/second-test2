@@ -63,7 +63,7 @@ MT6701CT-ACD 为 1024 PPR，现有 TI2 双边沿计数，轮轴直连 1:1，所�
 
 ## VOFA（UART3）
 
-PB10(TX) 接 USB 转 TTL 的 RX 并共地，3.3 V 逻辑，9600、8N1、JustFloat（与 HC-06 出厂波特率一致）。每 20 ms 一帧：
+PB10(TX) 接 USB 转 TTL 的 RX 并共地，3.3 V 逻辑，115200、8N1、JustFloat。每 20 ms 一帧：
 四个 float32 小端数后接 `00 00 80 7F`，共 20 字节。四通道依次为**左目标速度、左实测速度、右目标速度、右实测速度**（m/s）。
 `control → vofa` 只开轮速闭环，要求参数合法、编码器有效、`VOFA target` 大于 0。
 
