@@ -1,6 +1,6 @@
 #ifndef APP_CONFIG_H
 #define APP_CONFIG_H
-#define APP_VERSION "2.2.8"
+#define APP_VERSION "2.2.9"
 /* Gyro (optional yaw-rate inner loop, off by default). */
 #define APP_GYRO_PERIOD_MS 5u
 #define APP_GYRO_TIMEOUT_MS 50u
@@ -29,7 +29,7 @@
 #define APP_LATENCY_MAX_ROT_RAD 1.0f   /* gyro latency compensation is skipped beyond this rotation */
 /* Run start and vision loss. */
 /* Bluetooth picture transfer during start: seconds between two pictures. */
-#define APP_IMG_PERIOD_DEFAULT_S 6.0f
+#define APP_IMG_PERIOD_DEFAULT_S 4.0f
 #define APP_IMG_PERIOD_MIN_S 1.0f
 #define APP_IMG_PERIOD_MAX_S 60.0f
 #define APP_VOFA_PERIOD_MS 50u   /* one 20-byte JustFloat packet every 50 ms at the fixed 9600 link */

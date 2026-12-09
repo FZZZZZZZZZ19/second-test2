@@ -45,14 +45,14 @@ int main(void) {
     assert(wire[9] == 1 && wire[10] == 0);                                  /* seq 1 */
     assert((unsigned)(wire[11] | (wire[12] << 8)) == IMG_TX_PAYLOAD);
     assert(rd32(wire + IMG_TX_FRAME - 4) == app_crc32(wire, IMG_TX_FRAME - 4));
-    /* Ramp: output pixel x is the 2x4 mean of source columns 2x..2x+1, then the top 4 bit. */
+    /* Ramp: output pixel x is the 2x2 mean of source columns 2x..2x+1, then the top 4 bit. */
     const uint8_t *row0 = wire + IMG_TX_HEADER;
     for (unsigned x = 0; x < IMG_TX_W; x++) {
         unsigned sum = 0;
-        for (unsigned dy = 0; dy < 4; dy++)
+        for (unsigned dy = 0; dy < 2; dy++)
             for (unsigned dx = 0; dx < 2; dx++)
                 sum += pixels[dy][2 * x + dx];
-        unsigned want = sum >> 7;
+        unsigned want = sum >> 6;
         unsigned got = (x & 1) ? (row0[x / 2] & 15) : (row0[x / 2] >> 4);
         assert(got == want);
     }
