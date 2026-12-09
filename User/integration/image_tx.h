@@ -31,6 +31,8 @@ void image_tx_init(ImageTx *t);
 /* Forget the last send time, so the next picture is due at once (call while no run is active). */
 void image_tx_rearm(ImageTx *t);
 bool image_tx_busy(const ImageTx *t);
+/* 放弃正在发送的图（状态消息要抢链路时用）；接收端会因 CRC 失败丢弃这半帧。 */
+void image_tx_abort(ImageTx *t);
 /* True when no picture is in flight and `period_s` has passed since the last one started. */
 bool image_tx_due(const ImageTx *t, uint32_t now_ms, float period_s);
 /* Pack one frame (APP_WIDTH x APP_HEIGHT, 8 bit gray, row pitch `stride`) into the send buffer. The pixels

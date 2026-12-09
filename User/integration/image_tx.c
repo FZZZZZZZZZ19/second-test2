@@ -22,6 +22,10 @@ bool image_tx_busy(const ImageTx *t) {
     return t->busy;
 }
 
+void image_tx_abort(ImageTx *t) {
+    t->busy = false;
+}
+
 bool image_tx_due(const ImageTx *t, uint32_t now_ms, float period_s) {
     if (t->busy || !isfinite(period_s) || period_s <= 0)
         return false;
