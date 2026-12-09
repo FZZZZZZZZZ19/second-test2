@@ -93,17 +93,17 @@ static bool uart3_fast;   /* the link ended up at 115200 */
 static bool uart3_wait_ok(uint32_t timeout_ms) {
     char got[16];
     unsigned n = 0;
-    uint32_t deadline = board_time_ms() + timeout_ms;
     got[0] = 0;
-    while ((int32_t)(deadline - board_time_ms()) > 0) {
-        if ((USART3->STATR & USART_FLAG_RXNE) == 0)
-            continue;
-        char c = (char)(USART3->DATAR & 0xff);
-        if (n < sizeof got - 1) got[n++] = c;
-        got[n] = 0;
-        for (unsigned i = 1; i < n; i++)
-            if (got[i - 1] == 'O' && got[i] == 'K')
-                return true;
+    for (uint32_t ms = 0; ms < timeout_ms; ms++) {
+        while (USART3->STATR & USART_FLAG_RXNE) {   /* 把已到达的字节一次取完 */
+            char c = (char)(USART3->DATAR & 0xff);
+            if (n < sizeof got - 1) got[n++] = c;
+            got[n] = 0;
+            for (unsigned i = 1; i < n; i++)
+                if (got[i - 1] == 'O' && got[i] == 'K')
+                    return true;
+        }
+        system_delay_ms(1);                        /* 每 1 ms 检查一次，最多等 timeout_ms */
     }
     return false;
 }

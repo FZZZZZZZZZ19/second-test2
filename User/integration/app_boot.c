@@ -10,7 +10,6 @@ static VisionOutput observation; /* static: the 2 KiB stack has no room for a pa
 static uint8_t last_element;     /* vision element of the previous frame, for the roundabout-exit kick */
 bool app_boot_init(void) {
     board_clock_init();
-    (void)board_uart3_autobaud(); /* HC-06 出厂 9600 -> 115200，失败则停在 9600 */
     board_controls_init();
     param_defaults(&g_app_param);
     (void)param_store_load(&g_app_param);
@@ -20,6 +19,8 @@ bool app_boot_init(void) {
     /* Supplied working example initializes ST7735S before the camera. */
     debug_view_init();
     system_delay_ms(1000);
+    /* 屏幕已初始化后再谈串口波特率：HC-06 出厂 9600 -> 115200，失败则停在 9600。 */
+    (void)board_uart3_autobaud();
     bool ok = camera_frame_init();
     app_control_camera_ready(ok);
     (void)camera_frame_set_running(false);
