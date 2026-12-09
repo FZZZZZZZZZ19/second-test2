@@ -99,13 +99,31 @@ void board_uart3_own_rx(void) {
     uart_rx_interrupt(UART_3, 0);   /* zf 的调试 FIFO 不再抢数据 */
 }
 
+static int hex_digit(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return -1;
+}
+
+/* 一帧命令：'$' + 命令字符 + 两位十六进制校验(命令^0x5A) + 换行；也接受单个裸命令字符。 */
 void board_uart3_rx_poll(void) {
     while (USART3->STATR & USART_FLAG_RXNE) {
         char c = (char)(USART3->DATAR & 0xff);
         if (c == '\r' || c == '\n') {
             if (cmd_len) {
-                last_cmd = cmd_line[0];
-                last_cmd_ms = board_time_ms();
+                char ok = 0;
+                if (cmd_line[0] == '$' && cmd_len >= 4) {
+                    int hi = hex_digit(cmd_line[2]), lo = hex_digit(cmd_line[3]);
+                    if (hi >= 0 && lo >= 0 && ((hi << 4) | lo) == ((uint8_t)cmd_line[1] ^ 0x5A))
+                        ok = cmd_line[1];
+                } else if (cmd_len == 1) {
+                    ok = cmd_line[0];
+                }
+                if (ok) {
+                    last_cmd = ok;
+                    last_cmd_ms = board_time_ms();
+                }
                 cmd_len = 0;
             }
         } else if (cmd_len < CMD_LINE_MAX - 1) {

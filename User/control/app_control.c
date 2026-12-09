@@ -210,6 +210,8 @@ void app_control_tick_isr(void) {
                  !(fabsf(status.feedback.speed_mps[1]) < .03f)) fault(STOP_ENCODER);
         requests = 0;
     } else if (status.mode == RUN_STATIC_DEBUG && (requests & REQ_REMOTE)) {
+        if (!camera_ok) (void)camera_frame_set_running(true);   /* 遥控也要有画面 */
+        app_control_camera_ready(true);
         motor_brake_zero();
         clear_outputs();
         status.mode = RUN_REMOTE;
@@ -386,7 +388,9 @@ void app_control_tick_isr(void) {
             clear_outputs();
             motor_brake_zero();
         } else if (!status.feedback.valid) {
-            fault(STOP_ENCODER);
+            /* 遥控下编码器异常只停车，不要锁死模式（否则后续命令全被忽略） */
+            motor_brake_zero();
+            status.duty[0] = status.duty[1] = 0;
         } else if (cmd == 0 || age > APP_REMOTE_TIMEOUT_MS || cmd == 'S') {
             motor_brake_zero();                      /* 松手/超时：停 */
             status.duty[0] = status.duty[1] = 0;
