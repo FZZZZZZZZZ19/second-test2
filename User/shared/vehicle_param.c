@@ -218,9 +218,6 @@ bool param_decode(const uint8_t in[APP_PARAM_RECORD_BYTES], AppParam *p, uint32_
         if (signs > 3)
             return false;
         candidate.flags = get32(in + 16);
-        /* 24 之前没有“模块是 9600”这一位；旧记录按出厂模块处理，避免固件跑 115200 而模块还是 9600 */
-        if (schema < PARAM_SCHEMA)
-            candidate.flags |= APP_FLAG_UART3_9600;
         candidate.encoder_sign[0] = (signs & 1) ? -1 : 1;
         candidate.encoder_sign[1] = (signs & 2) ? -1 : 1;
         if (!param_storable(&candidate))

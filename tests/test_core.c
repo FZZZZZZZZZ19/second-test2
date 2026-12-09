@@ -137,7 +137,7 @@ int main(void) {
     memset(old22 + 32 + 38 * 4, 0xff, 4); /* the float did not exist in schema 22 */
     put32(old22 + 248, app_crc32(old22, 248));
     assert(param_decode(old22, &q, &seq) && seq == 12 && q.vision_center_px == 91);
-    assert(q.img_period_s == APP_IMG_PERIOD_DEFAULT_S && q.flags == (APP_FLAG_GYRO_LOOP | APP_FLAG_UART3_9600));
+    assert(q.img_period_s == APP_IMG_PERIOD_DEFAULT_S && q.flags == APP_FLAG_GYRO_LOOP);
     put32(old22 + 12, 39); put32(old22 + 248, app_crc32(old22, 248));
     assert(!param_decode(old22, &q, &seq)); /* schema 22 with the schema 23 float count */
     param_defaults(&p);
