@@ -24,7 +24,7 @@ def main():
         parser.error('Set WCH_TOOLCHAIN or --toolchain to the WCH GCC 8.2 toolchain bin directory')
     bin_dir = Path(gcc).parent
     suffix = '.exe' if os.name == 'nt' else ''
-    firmware_version = re.search(r'#define APP_VERSION "([^"]+)"', (ROOT / 'User/shared/app_config.h').read_text()).group(1)
+    firmware_version = re.search(r'#define APP_VERSION "([^"]+)"', (ROOT / 'User/shared/app_config.h').read_text(encoding='utf-8')).group(1)
     stem = 'second-test-v' + '.'.join(firmware_version.split('.')[:2])
     out = ROOT / 'build' / 'target'
     out.mkdir(parents=True, exist_ok=True)

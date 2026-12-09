@@ -22,6 +22,7 @@ static uint8_t vofa_len, vofa_pos;
 #define MSG_BYTES 20
 static char msg_q[MSG_SLOTS][MSG_BYTES];
 static uint8_t msg_head, msg_count, msg_pos;
+static uint32_t msg_wait_ms;
 
 void debug_view_uart_message(const char *text) {
     if (!text)
@@ -338,8 +339,13 @@ void debug_view_poll(const ControlSnapshot *s) {
      * speed shows whether jitter comes from the command (targets) or from the wheel loop (measured). */
     /* UART3 is shared by the picture and VOFA. Both are fed a few bytes per pass and never wait: at 9600 a
      * blocking 20-byte write would cost ~20 ms of the main loop. A picture has priority; VOFA resumes after it. */
-    if (image_tx_busy(&img_tx) && msg_count)
-        image_tx_abort(&img_tx);              /* 状态消息优先：半张图作废，下一张照常 */
+    if (msg_count && !msg_wait_ms)
+        msg_wait_ms = now;                    /* 第一条消息入队的时刻 */
+    else if (!msg_count)
+        msg_wait_ms = 0;
+    /* 只有消息等了超过 500 ms 才打断图片：图片本身才 0.25 s，别让抖动把图打断 */
+    if (image_tx_busy(&img_tx) && msg_count && (uint32_t)(now - msg_wait_ms) > 500u)
+        image_tx_abort(&img_tx);
     if (image_tx_busy(&img_tx))
         (void)image_tx_pump(&img_tx, board_uart3_tx_ready, board_uart3_put, 16);
     else if (msg_count) {
