@@ -17,16 +17,21 @@ static bool vofa_enabled, tune_active;
 static ImageTx img_tx; /* Bluetooth picture in flight; 2.8 KB */
 static uint8_t vofa_buf[20];   /* one VOFA packet queued for the non-blocking sender */
 static uint8_t vofa_len, vofa_pos;
-/* 事件文本（例如视觉状态机变化）只在需要时排队发一次，优先级高于 VOFA。 */
-static char msg_buf[24];
-static uint8_t msg_len, msg_pos;
+/* 事件文本（视觉状态机变化）用 4 槽队列：发不完也不丢，并且优先于 VOFA 和下一张图片。 */
+#define MSG_SLOTS 4
+#define MSG_BYTES 20
+static char msg_q[MSG_SLOTS][MSG_BYTES];
+static uint8_t msg_head, msg_count, msg_pos;
 
 void debug_view_uart_message(const char *text) {
-    if (!text || msg_pos < msg_len)   /* 上一条还没发完就丢掉这条，避免阻塞 */
+    if (!text)
         return;
-    snprintf(msg_buf, sizeof msg_buf, "%.20s\r\n", text);
-    msg_len = (uint8_t)strlen(msg_buf);
-    msg_pos = 0;
+    if (msg_count == MSG_SLOTS) {          /* 满了丢最旧的一条 */
+        msg_head = (uint8_t)((msg_head + 1) % MSG_SLOTS);
+        msg_count--;
+    }
+    snprintf(msg_q[(msg_head + msg_count) % MSG_SLOTS], MSG_BYTES, "%.16s\r\n", text);
+    msg_count++;
 }
 static VisionElementDebug tune_element;
 static uint32_t tune_request_session;
@@ -295,9 +300,17 @@ void debug_view_poll(const ControlSnapshot *s) {
      * blocking 20-byte write would cost ~20 ms of the main loop. A picture has priority; VOFA resumes after it. */
     if (image_tx_busy(&img_tx))
         (void)image_tx_pump(&img_tx, board_uart3_tx_ready, board_uart3_put, 16);
-    else if (msg_pos < msg_len)
-        while (msg_pos < msg_len && board_uart3_tx_ready())
-            board_uart3_put((uint8_t)msg_buf[msg_pos++]);
+    else if (msg_count) {
+        const char *cur = msg_q[msg_head];
+        uint8_t len = (uint8_t)strlen(cur);
+        while (msg_pos < len && board_uart3_tx_ready())
+            board_uart3_put((uint8_t)cur[msg_pos++]);
+        if (msg_pos >= len) {
+            msg_pos = 0;
+            msg_head = (uint8_t)((msg_head + 1) % MSG_SLOTS);
+            msg_count--;
+        }
+    }
     else
         while (vofa_pos < vofa_len && board_uart3_tx_ready())
             board_uart3_put(vofa_buf[vofa_pos++]);
@@ -320,7 +333,8 @@ void debug_view_frame(const FrameView *f, const ControlSnapshot *s, const Vision
     uint32_t now = board_time_ms();
     /* Pictures only while start is running (main-menu start, not track tune) and the control toggle is on. */
     if (tune_active && menu.parent == MENU_MAIN && s->mode == RUN_TUNE_RUNNING) {
-        if ((g_app_param.flags & APP_FLAG_IMG_TX) && image_tx_due(&img_tx, now, g_app_param.img_period_s))
+        if ((g_app_param.flags & APP_FLAG_IMG_TX) && msg_count == 0 &&
+            image_tx_due(&img_tx, now, g_app_param.img_period_s))
             (void)image_tx_begin(&img_tx, f->pixels, f->width, f->height, f->stride, now);
     } else
         image_tx_rearm(&img_tx);

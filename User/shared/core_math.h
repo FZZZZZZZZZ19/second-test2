@@ -4,4 +4,6 @@
 float app_clamp(float x, float lo, float hi);
 int32_t app_count_delta(uint16_t now, uint16_t previous);
 uint32_t app_crc32(const uint8_t *data, size_t size);
+#define APP_CRC32_INIT (~0u)
+uint32_t app_crc32_update(uint32_t crc, const uint8_t *data, size_t size);
 #endif
