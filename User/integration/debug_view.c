@@ -286,12 +286,15 @@ void debug_view_poll(const ControlSnapshot *s) {
     else
         while (vofa_pos < vofa_len && board_uart3_tx_ready())
             board_uart3_put(vofa_buf[vofa_pos++]);
-    /* 9600 baud carries ~960 B/s: while picture transfer is on, VOFA would starve the pictures. */
+    /* Boot-time autobaud normally leaves the link at 115200, where both streams fit and VOFA only yields
+     * while a picture is on the wire. If the module stayed at 9600 the link is narrow: mute VOFA whenever
+     * img tx is on, and slow it down so the pictures still get through. */
+    bool fast = board_uart3_fast();
     bool img_tx_on = (g_app_param.flags & APP_FLAG_IMG_TX) != 0;
     bool stream = (vofa_enabled || (tune_active && s->mode == RUN_TUNE_RUNNING)) &&
-                  !image_tx_busy(&img_tx) && !img_tx_on;
-    /* 20 bytes per packet at 9600 baud: 50 ms keeps the link at ~40% so pictures still fit. */
-    if (stream && vofa_pos >= vofa_len && now - last_vofa >= APP_VOFA_PERIOD_MS) {
+                  !image_tx_busy(&img_tx) && (fast || !img_tx_on);
+    if (stream && vofa_pos >= vofa_len &&
+        now - last_vofa >= (fast ? APP_VOFA_PERIOD_MS : APP_VOFA_PERIOD_SLOW_MS)) {
         last_vofa = now;
         vofa_pack(s, vofa_buf);
         vofa_len = sizeof vofa_buf;

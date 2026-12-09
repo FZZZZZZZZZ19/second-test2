@@ -82,6 +82,7 @@ void uart_write_buffer(int uart,const uint8_t *p,unsigned len) {
 }
 static uint8_t uart_log[400000]; static size_t uart_n;
 bool board_uart3_tx_ready(void) { return true; }
+bool board_uart3_fast(void) { return true; }   /* 启动协商成功后是 115200 */
 void board_uart3_put(uint8_t b) { if (uart_n < sizeof uart_log) uart_log[uart_n++] = (uint8_t)b; }
 static unsigned vofa_count(void) {
     unsigned n = 0;
@@ -140,17 +141,18 @@ int main(void) {
     poll(67); debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
     assert(images==2);
     /* Bluetooth picture: nothing while the toggle is off; with it on, start sends one picture per period
-     * through UART3 (16 bytes per poll at most). UART3 runs at 9600, so VOFA stays off while the toggle is on. */
+     * through UART3 (16 bytes per poll at most). The link negotiated 115200, so VOFA keeps running between
+     * pictures and only yields while one is on the wire. */
     unsigned images_before = image_count();
     debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
     for(unsigned i=0;i<20;i++) poll(1);
     assert(image_count() == images_before);                      /* toggle off: no pictures */
     g_app_param.flags |= APP_FLAG_IMG_TX;
     debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
-    unsigned vofa_before=vofa_count();
     for(unsigned i=0;i<200;i++) poll(1);                         /* 200 polls x 16 bytes covers one frame */
     assert(image_count()==images_before+1);
-    assert(vofa_count()==vofa_before);                           /* VOFA stays off: img tx owns the 9600 link */
+    unsigned vofa_before=vofa_count(); for(int k=0;k<3;k++) poll(60);
+    assert(vofa_count()>vofa_before);                            /* VOFA still streams between pictures */
     poll((unsigned)(g_app_param.img_period_s*1000.0f)+50);       /* wait out the period */
     debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
     for(unsigned i=0;i<200;i++) poll(1);

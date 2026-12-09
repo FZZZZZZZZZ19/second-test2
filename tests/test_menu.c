@@ -134,7 +134,7 @@ int main(void) {
     assert(edit_field(&m, &p, "tune time s", "15") && p.tune_duration_s == 15);
     assert(!edit_field(&m, &p, "yaw Kp", "25") && edit_field(&m, &p, "yaw Kp", "8") && p.yaw_kp == 8);
     assert(edit_field(&m, &p, "yaw Ki", "1"));
-    assert(p.img_period_s == 6 && edit_field(&m, &p, "img period s", "5") && p.img_period_s == 5);
+    assert(p.img_period_s == 3 && edit_field(&m, &p, "img period s", "5") && p.img_period_s == 5);
     assert(!edit_field(&m, &p, "img period s", "0.5") && !edit_field(&m, &p, "img period s", "61") && p.img_period_s == 5);
     p.img_period_s = APP_IMG_PERIOD_DEFAULT_S;
     p.yaw_kp = APP_YAW_KP_DEFAULT;
