@@ -128,11 +128,13 @@ static void action(MenuAction a, const ControlSnapshot *s) {
     case MENU_SPEED_LPF:
     case MENU_GYRO_TOGGLE:
     case MENU_GYRO_SIGN:
-    case MENU_IMG_TX_TOGGLE: {
+    case MENU_IMG_TX_TOGGLE:
+    case MENU_UART3_TOGGLE: {
         AppParam candidate = g_app_param;
         uint32_t flag = a == MENU_SPEED_LPF ? APP_FLAG_SPEED_LPF_OFF :
                         a == MENU_GYRO_TOGGLE ? APP_FLAG_GYRO_LOOP :
-                        a == MENU_IMG_TX_TOGGLE ? APP_FLAG_IMG_TX : APP_FLAG_GYRO_INVERT;
+                        a == MENU_IMG_TX_TOGGLE ? APP_FLAG_IMG_TX :
+                        a == MENU_UART3_TOGGLE ? APP_FLAG_UART3_9600 : APP_FLAG_GYRO_INVERT;
         candidate.flags ^= flag;
         (void)save_parameters(&candidate,s);
         break;
@@ -251,6 +253,8 @@ static void render(const ControlSnapshot *s, uint32_t now) {
                 label = g_app_param.flags & APP_FLAG_GYRO_LOOP ? "gyro loop ON" : "gyro loop OFF";
             else if (menu.page == MENU_CONTROL && !strcmp(label,"img tx"))
                 label = g_app_param.flags & APP_FLAG_IMG_TX ? "img tx ON" : "img tx OFF";
+            else if (menu.page == MENU_CONTROL && !strcmp(label,"uart 115200"))
+                label = g_app_param.flags & APP_FLAG_UART3_9600 ? "uart 9600" : "uart 115200";
             else if (menu.page == MENU_CONTROL && !strcmp(label,"gyro sign"))
                 label = g_app_param.flags & APP_FLAG_GYRO_INVERT ? "gyro sign -" : "gyro sign +";
             snprintf(text, sizeof text, "%c%s", i == menu.selected ? '>' : ' ', label);

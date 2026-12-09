@@ -122,7 +122,13 @@ static bool uart3_ask(uint32_t baud, const char *cmd, unsigned len, uint32_t tim
     return uart3_wait_ok(timeout_ms);
 }
 
-bool board_uart3_autobaud(void) {
+bool board_uart3_autobaud(bool force_9600) {
+    if (force_9600) {                 /* 菜单里强制 9600：不做任何 AT 交互 */
+        uart_init(UART_3, 9600, DEBUG_UART_TX_PIN, DEBUG_UART_RX_PIN);
+        uart_rx_interrupt(UART_3, 1);
+        uart3_fast = false;
+        return false;
+    }
     /* 出厂 HC-06 是 9600：先招呼它，能应答就把它永久改到 115200，再按 115200 重开串口并复核。 */
     for (unsigned tries = 0; tries < 2; tries++) {
         if (!uart3_ask(9600, "\r\nAT\r\n", 6, 150))
