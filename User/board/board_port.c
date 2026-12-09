@@ -98,13 +98,15 @@ static volatile uint32_t last_cmd_ms;
 /* 读串口直到超时，把收到的字符存进 out；返回是否收到任何内容。 */
 static bool uart3_listen(uint32_t ms, char *out, unsigned max) {
     unsigned n = 0;
+    uint32_t start = board_time_us();
     out[0] = 0;
-    for (uint32_t t = 0; t < ms; t++) {
+    /* 不睡眠：9600 下每毫秒 1 字节还行，115200 下每毫秒约 11 字节，
+     * 睡 1 ms 只留得住最后一个字节，"OK" 会被冲掉。 */
+    while ((uint32_t)(board_time_us() - start) < ms * 1000u) {
         while (USART3->STATR & USART_FLAG_RXNE) {
             char c = (char)(USART3->DATAR & 0xff);
             if (n < max - 1) { out[n++] = c; out[n] = 0; }
         }
-        system_delay_ms(1);
     }
     return n > 0;
 }
