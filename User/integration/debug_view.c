@@ -153,6 +153,11 @@ static void action(MenuAction a, const ControlSnapshot *s) {
         (void)save_parameters(&candidate,s);
         break;
     }
+    case MENU_REMOTE:
+        if (s->mode != RUN_STATIC_DEBUG) { note("stop first"); break; }
+        app_exchange_request(REQ_REMOTE);
+        note("remote: use app");
+        break;
     case MENU_GYRO_ZERO:
         if (s->mode == RUN_STATIC_DEBUG && s->gyro.status == GYRO_READY)
             app_gyro_zero_angle();

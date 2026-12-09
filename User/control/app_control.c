@@ -195,6 +195,13 @@ void app_control_tick_isr(void) {
         else if (!status.feedback.valid || !(fabsf(status.feedback.speed_mps[0]) < .03f) ||
                  !(fabsf(status.feedback.speed_mps[1]) < .03f)) fault(STOP_ENCODER);
         requests = 0;
+    } else if (status.mode == RUN_STATIC_DEBUG && (requests & REQ_REMOTE)) {
+        motor_brake_zero();
+        clear_outputs();
+        status.mode = RUN_REMOTE;
+        status.reason = STOP_NONE;
+        status.session_id++;
+        requests = 0;
     } else if (status.mode == RUN_STATIC_DEBUG && (requests & (REQ_RUN30 | REQ_RUN5 | REQ_SPEED_DEBUG))) {
         bool speed_test = (requests & REQ_SPEED_DEBUG) != 0;
         if (!speed_test || (status.feedback.valid && param_valid(&g_app_param) && g_app_param.debug_speed_mps > 0)) {
@@ -349,6 +356,34 @@ void app_control_tick_isr(void) {
                 ok = drive_wheels(dt, speed, omega, boost);
             if (!ok)
                 fault(failure);
+        }
+    } else if (status.mode == RUN_REMOTE) {
+        uint32_t age = 0;
+        char cmd = board_uart3_last_command(&age);
+        const float d = g_app_param.duty_limit;
+        if (cmd == 'P' && age <= APP_REMOTE_TIMEOUT_MS) {
+            /* 交回巡线：相机打开后按主菜单 start 的流程走 */
+            (void)camera_frame_set_running(true);
+            app_control_camera_ready(true);
+            app_exchange_request(REQ_TRACK_START);
+            status.mode = RUN_STATIC_DEBUG;
+            status.reason = STOP_NONE;
+            status.session_id++;
+            clear_outputs();
+            motor_brake_zero();
+        } else if (!status.feedback.valid) {
+            fault(STOP_ENCODER);
+        } else if (cmd == 0 || age > APP_REMOTE_TIMEOUT_MS || cmd == 'S') {
+            motor_brake_zero();                      /* 松手/超时：停 */
+            status.duty[0] = status.duty[1] = 0;
+        } else {
+            switch (cmd) {
+            case 'F': motor_apply_forward(d, d); status.duty[0] = status.duty[1] = d; break;
+            case 'B': motor_apply(0, 0, d, d); status.duty[0] = status.duty[1] = -d; break;
+            case 'L': motor_apply(0, d, d, 0); status.duty[0] = -d; status.duty[1] = d; break;
+            case 'R': motor_apply(d, 0, 0, d); status.duty[0] = d; status.duty[1] = -d; break;
+            default: motor_brake_zero(); status.duty[0] = status.duty[1] = 0; break;
+            }
         }
     } else {
         memset(&status.targets, 0, sizeof(status.targets));

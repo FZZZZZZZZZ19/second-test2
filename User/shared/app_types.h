@@ -12,7 +12,8 @@ typedef enum {
     RUN_DUTY_DEBUG,
     RUN_SPEED_DEBUG,
     RUN_TUNE_WAIT,    /* waiting for a fresh path before a run (start / track tune) */
-    RUN_TUNE_RUNNING  /* following the path */
+    RUN_TUNE_RUNNING, /* following the path */
+    RUN_REMOTE        /* teleop: wheel drives come straight from UART3 commands */
 } RunMode;
 typedef enum {
     STOP_NONE,
@@ -34,7 +35,8 @@ typedef enum {
     REQ_SPEED_DEBUG = 8,
     REQ_RUN5 = 16,
     REQ_TRACK_TUNE = 32,
-    REQ_TRACK_START = 64
+    REQ_TRACK_START = 64,
+    REQ_REMOTE = 128
 } AppRequest;
 typedef struct {
     uint8_t x, y;

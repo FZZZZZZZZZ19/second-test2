@@ -32,6 +32,14 @@ int board_imu_read(bool calibration, float *z, float *norm, float *accel) {
 }
 void motor_brake_zero(void) { duty[0] = duty[1] = brake[0] = brake[1] = 0; zero_calls++; }
 void motor_apply(float l, float r, float bl, float br) { duty[0] = l; duty[1] = r; brake[0] = bl; brake[1] = br; apply_calls++; }
+void motor_apply_forward(float l, float r) { motor_apply(l, r, 0, 0); }
+/* 遥控/巡线切换用到的接口 */
+char remote_cmd; uint32_t remote_age = UINT32_MAX;
+char board_uart3_last_command(uint32_t *age_ms) { if (age_ms) *age_ms = remote_age; return remote_cmd; }
+bool camera_frame_set_running(bool running) { (void)running; return true; }
+static uint32_t published_requests;
+void app_exchange_request(uint32_t r) { published_requests |= r; }
+uint32_t take_published_requests(void) { uint32_t r = published_requests; published_requests = 0; return r; }
 void board_motor_write_en(SideId side, uint32_t d) { duty[side] = (float)d / 10000.f; }
 
 static void tick(uint32_t req) { clock_us += 5000; requests = req; app_control_tick_isr(); }
@@ -138,7 +146,29 @@ static void check_post_turn_lock(void) {
     tick(REQ_HALT);
 }
 
+/* 遥控模式：命令直接驱动轮子，超时或 S 停；P 交回巡线 start。 */
+static void check_remote(void) {
+    reset();
+    tick(REQ_REMOTE);
+    assert(output.mode == RUN_REMOTE);
+    remote_cmd = 'F'; remote_age = 0; tick(0);
+    assert(duty[0] > 0 && duty[1] > 0 && brake[0] == 0 && brake[1] == 0);
+    remote_cmd = 'B'; remote_age = 0; tick(0);
+    assert(duty[0] == 0 && duty[1] == 0 && brake[0] > 0 && brake[1] > 0);   /* 后退 = 反向占空比 */
+    remote_cmd = 'L'; remote_age = 0; tick(0);
+    assert(duty[1] > 0 && brake[0] > 0 && duty[0] == 0);                    /* 原地左转：左反右正 */
+    remote_cmd = 'R'; remote_age = 0; tick(0);
+    assert(duty[0] > 0 && brake[1] > 0 && duty[1] == 0);
+    remote_age = APP_REMOTE_TIMEOUT_MS + 1; tick(0);                        /* 超时停车 */
+    assert(duty[0] == 0 && duty[1] == 0 && brake[0] == 0 && brake[1] == 0);
+    remote_cmd = 'P'; remote_age = 0; tick(0);                              /* 交回巡线 */
+    assert((take_published_requests() & REQ_TRACK_START) != 0);
+    tick(REQ_HALT);
+    remote_cmd = 0; remote_age = UINT32_MAX;
+}
+
 int main(void) {
+    check_remote();
     check_post_turn_lock();
     check_steering_refinements();
     /* Idle: nothing is driven. */

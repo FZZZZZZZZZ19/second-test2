@@ -1,6 +1,6 @@
 #ifndef APP_CONFIG_H
 #define APP_CONFIG_H
-#define APP_VERSION "2.2.10"
+#define APP_VERSION "2.3.0"
 /* Gyro (optional yaw-rate inner loop, off by default). */
 #define APP_GYRO_PERIOD_MS 5u
 #define APP_GYRO_TIMEOUT_MS 50u
@@ -33,6 +33,8 @@
 #define APP_IMG_PERIOD_MIN_S 1.0f
 #define APP_IMG_PERIOD_MAX_S 60.0f
 #define APP_VOFA_PERIOD_MS 50u   /* one 20-byte JustFloat packet every 50 ms at the fixed 9600 link */
+/* Teleop: a command older than this stops the wheels. */
+#define APP_REMOTE_TIMEOUT_MS 800u
 #define APP_TUNE_DEFAULT_S 10.0f
 #define APP_TUNE_MIN_S 0.5f
 #define APP_TUNE_MAX_S 30.0f

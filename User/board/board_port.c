@@ -87,10 +87,34 @@ void board_controls_init(void) {
 uint8_t board_key_code(void) {
     return (uint8_t)((gpio_get_level(B14) << 2) | (gpio_get_level(B12) << 1) | gpio_get_level(D8));
 }
-/* 取走 UART3 收到的字节：本程序不使用接收数据，只避免接收缓冲一直满着。 */
+/* 接收上位机遥控命令：一行一个字符（F/B/L/R/S/P）， 或 
+ 结尾。 */
+#define CMD_LINE_MAX 8u
+static char cmd_line[CMD_LINE_MAX];
+static uint8_t cmd_len;
+static volatile char last_cmd;
+static volatile uint32_t last_cmd_ms;
+
 void board_uart3_rx_poll(void) {
-    while (USART3->STATR & USART_FLAG_RXNE)
-        (void)USART3->DATAR;
+    while (USART3->STATR & USART_FLAG_RXNE) {
+        char c = (char)(USART3->DATAR & 0xff);
+        if (c == '\r' || c == '\n') {
+            if (cmd_len) {
+                last_cmd = cmd_line[0];
+                last_cmd_ms = board_time_ms();
+                cmd_len = 0;
+            }
+        } else if (cmd_len < CMD_LINE_MAX - 1) {
+            cmd_line[cmd_len++] = c;
+        }
+    }
+}
+
+char board_uart3_last_command(uint32_t *age_ms) {
+    char c = last_cmd;
+    if (age_ms)
+        *age_ms = c ? board_time_ms() - last_cmd_ms : UINT32_MAX;
+    return c;
 }
 
 

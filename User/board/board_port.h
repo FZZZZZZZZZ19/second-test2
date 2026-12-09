@@ -26,5 +26,7 @@ uint8_t board_key_code(void);
 bool board_uart3_tx_ready(void);
 /* 取走 UART3 收到的字节（本程序不使用接收数据，只防止缓冲溢出）。 */
 void board_uart3_rx_poll(void);
+/* 最近一条命令（F/B/L/R/S/P）与它的年龄；没收到过命令时返回 0。 */
+char board_uart3_last_command(uint32_t *age_ms);
 void board_uart3_put(uint8_t byte);
 #endif
