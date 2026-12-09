@@ -89,6 +89,7 @@ typedef struct {
     GyroMeasurement gyro;
     float omega_target_radps, omega_command_radps;
     float curvature_cmd, speed_plan_mps; /* what the run is following, for the tune page */
+    bool app_started;                    /* the run was started from the app (remote page START) */
     bool lost;                           /* running on the held arc: no fresh path */
 } ControlSnapshot;
 typedef struct {

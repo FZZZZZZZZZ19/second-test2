@@ -174,11 +174,35 @@ void app_control_tick_isr(void) {
         char cmd = board_uart3_last_command(&age);
         bool busy_mode = status.mode == RUN_TUNE_RUNNING || status.mode == RUN_TUNE_WAIT ||
                          status.mode == RUN_REMOTE;
-        if (cmd == 'X' && age <= APP_REMOTE_TIMEOUT_MS && busy_mode) {
+        bool fresh = cmd && age <= APP_REMOTE_TIMEOUT_MS;
+        bool moving_cmd = cmd == 'F' || cmd == 'B' || cmd == 'L' || cmd == 'R';
+        if (fresh && cmd == 'X' && busy_mode) {
             motor_brake_zero();
+            status.app_started = false;
             clear_outputs();
             status.mode = RUN_STATIC_DEBUG;
             status.reason = STOP_LOCAL;
+            status.session_id++;
+        } else if (fresh && cmd == 'P' &&
+                   (status.mode == RUN_STATIC_DEBUG || status.mode == RUN_REMOTE)) {
+            /* 上位机 START：静止或遥控时都直接进入巡线（相机先开） */
+            if (!camera_ok) (void)camera_frame_set_running(true);
+            app_control_camera_ready(true);
+            app_exchange_request(REQ_TRACK_START);
+            status.app_started = true;
+            status.mode = RUN_STATIC_DEBUG;
+            status.reason = STOP_NONE;
+            status.session_id++;
+            clear_outputs();
+            motor_brake_zero();
+        } else if (fresh && moving_cmd && status.mode == RUN_STATIC_DEBUG) {
+            /* 收到方向键就自动接管：不用先在车上进 remote */
+            if (!camera_ok) (void)camera_frame_set_running(true);
+            app_control_camera_ready(true);
+            clear_outputs();
+            motor_brake_zero();
+            status.mode = RUN_REMOTE;
+            status.reason = STOP_NONE;
             status.session_id++;
         }
     }
@@ -377,17 +401,7 @@ void app_control_tick_isr(void) {
         uint32_t age = 0;
         char cmd = board_uart3_last_command(&age);
         const float d = g_app_param.remote_duty;   /* 遥控专用占空比 */
-        if (cmd == 'P' && age <= APP_REMOTE_TIMEOUT_MS) {
-            /* 交回巡线：相机打开后按主菜单 start 的流程走 */
-            (void)camera_frame_set_running(true);
-            app_control_camera_ready(true);
-            app_exchange_request(REQ_TRACK_START);
-            status.mode = RUN_STATIC_DEBUG;
-            status.reason = STOP_NONE;
-            status.session_id++;
-            clear_outputs();
-            motor_brake_zero();
-        } else if (!status.feedback.valid) {
+        if (!status.feedback.valid) {
             /* 遥控下编码器异常只停车，不要锁死模式（否则后续命令全被忽略） */
             motor_brake_zero();
             status.duty[0] = status.duty[1] = 0;

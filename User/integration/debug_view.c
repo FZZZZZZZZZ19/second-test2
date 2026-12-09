@@ -286,9 +286,9 @@ void debug_view_poll(const ControlSnapshot *s) {
     if (before == MENU_MAIN && menu.page == MENU_PARA && s->mode != RUN_STATIC_DEBUG) {
         menu.page = MENU_MAIN; menu.selected = 1; note("stop before para");
     }
-    /* App 遥控页点了 START：车上直接切到巡线界面，跟按 start 一样 */
-    static RunMode last_mode;
-    if (last_mode == RUN_REMOTE && (s->mode == RUN_TUNE_WAIT || s->mode == RUN_TUNE_RUNNING)) {
+    /* 上位机发起的巡线（遥控页 START）：车上直接切到巡线界面，跟按 start 一样 */
+    if (s->app_started && !tune_active &&
+        (s->mode == RUN_TUNE_WAIT || s->mode == RUN_TUNE_RUNNING)) {
         menu.parent = MENU_MAIN;
         menu.page = MENU_TUNE_IMAGE;
         menu.selected = 0;
@@ -296,7 +296,6 @@ void debug_view_poll(const ControlSnapshot *s) {
         tune_request_session = s->session_id;
         note("app start");
     }
-    last_mode = s->mode;
 
     if (tune_active && s->session_id != tune_request_session) {
         if (s->mode != RUN_TUNE_RUNNING && s->mode != RUN_TUNE_WAIT) {
