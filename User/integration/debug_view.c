@@ -150,7 +150,18 @@ static void action(MenuAction a, const ControlSnapshot *s) {
                         a == MENU_GYRO_TOGGLE ? APP_FLAG_GYRO_LOOP :
                         a == MENU_IMG_TX_TOGGLE ? APP_FLAG_IMG_TX : APP_FLAG_GYRO_INVERT;
         candidate.flags ^= flag;
-        (void)save_parameters(&candidate,s);
+        if (!save_parameters(&candidate,s))
+            break;
+        if (flag == APP_FLAG_IMG_TX) {
+            if (candidate.flags & APP_FLAG_IMG_TX) {
+                /* 图传要图：静止时也把相机打开 */
+                if (!camera_frame_set_running(true)) note("camera failed");
+                app_control_camera_ready((candidate.flags & APP_FLAG_IMG_TX) != 0);
+            } else if (s->mode == RUN_STATIC_DEBUG) {
+                (void)camera_frame_set_running(false);
+                app_control_camera_ready(false);
+            }
+        }
         break;
     }
     case MENU_REMOTE:
@@ -348,11 +359,9 @@ void debug_view_frame(const FrameView *f, const ControlSnapshot *s, const Vision
                       VisionElementDebug element_debug) {
     uint32_t now = board_time_ms();
     /* Pictures only while start is running (main-menu start, not track tune) and the control toggle is on. */
-    bool picture_ok = (tune_active && menu.parent == MENU_MAIN && s->mode == RUN_TUNE_RUNNING) ||
-                      s->mode == RUN_REMOTE;
-    if (picture_ok) {
-        if ((g_app_param.flags & APP_FLAG_IMG_TX) && msg_count == 0 &&
-            image_tx_due(&img_tx, now, g_app_param.img_period_s))
+    /* 图传开关打开就发图，静止、遥控、巡线都一样：手机上随时能看到摄像头画面。 */
+    if ((g_app_param.flags & APP_FLAG_IMG_TX) != 0) {
+        if (msg_count == 0 && image_tx_due(&img_tx, now, g_app_param.img_period_s))
             (void)image_tx_begin(&img_tx, f->pixels, f->width, f->height, f->stride, now);
     } else
         image_tx_rearm(&img_tx);

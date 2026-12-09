@@ -1,6 +1,6 @@
 #ifndef APP_CONFIG_H
 #define APP_CONFIG_H
-#define APP_VERSION "2.3.5"
+#define APP_VERSION "2.3.6"
 /* Gyro (optional yaw-rate inner loop, off by default). */
 #define APP_GYRO_PERIOD_MS 5u
 #define APP_GYRO_TIMEOUT_MS 50u
