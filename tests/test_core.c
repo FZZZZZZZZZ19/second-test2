@@ -101,7 +101,7 @@ int main(void) {
     param_defaults(&q); q.recenter_gain = -.1f; assert(!param_valid(&q));
     param_defaults(&q); q.vision_center_px = APP_WIDTH; assert(!param_valid(&q));
     param_defaults(&q); q.roundabout_hold_ms = -1; assert(!param_valid(&q));
-    param_defaults(&q); assert(q.img_period_s == 3);
+    param_defaults(&q); assert(q.img_period_s == 6);
     param_defaults(&q); q.img_period_s = .5f; assert(!param_valid(&q));
     param_defaults(&q); q.img_period_s = 61; assert(!param_valid(&q));
     param_defaults(&q); q.flags = APP_FLAG_IMG_TX; assert(param_valid(&q));

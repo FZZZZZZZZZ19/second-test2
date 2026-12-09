@@ -19,11 +19,6 @@ bool app_boot_init(void) {
     /* Supplied working example initializes ST7735S before the camera. */
     debug_view_init();
     system_delay_ms(1000);
-    /* 屏幕已初始化后再谈串口波特率：HC-06 出厂 9600 -> 115200，失败则停在 9600。 */
-    bool force_9600 = (g_app_param.flags & APP_FLAG_UART3_9600) != 0;
-    debug_view_note(board_uart3_autobaud(force_9600)
-                        ? "HC-06: 115200"
-                        : force_9600 ? "HC-06: 9600 (forced)" : "HC-06: 9600 AT FAIL");
     bool ok = camera_frame_init();
     app_control_camera_ready(ok);
     (void)camera_frame_set_running(false);

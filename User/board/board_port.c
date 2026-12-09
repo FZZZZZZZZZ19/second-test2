@@ -87,90 +87,12 @@ void board_controls_init(void) {
 uint8_t board_key_code(void) {
     return (uint8_t)((gpio_get_level(B14) << 2) | (gpio_get_level(B12) << 1) | gpio_get_level(D8));
 }
-static bool uart3_fast;   /* the link ended up at 115200 */
-static volatile uint32_t uart3_rx_bytes;
-static volatile uint32_t uart3_last_rx;
-
-/* 轮询取走 RX 并计数。zf 的 RX 中断在协商结束后保持关闭，收到的数据本程序不使用。 */
+/* 取走 UART3 收到的字节：本程序不使用接收数据，只避免接收缓冲一直满着。 */
 void board_uart3_rx_poll(void) {
-    while (USART3->STATR & USART_FLAG_RXNE) {
-        uart3_last_rx = (uart3_last_rx << 8) | ((uint32_t)USART3->DATAR & 0xffu);
-        uart3_rx_bytes++;
-    }
-}
-uint32_t board_uart3_rx_bytes(void) {
-    return uart3_rx_bytes;
-}
-uint32_t board_uart3_last_rx(void) {
-    return uart3_last_rx;
-}
-
-/* 轮询读取，直到收到 "OK" 或超时。RX 中断在协商期间关闭，避免应答被中断搬走。 */
-static bool uart3_wait_ok(uint32_t timeout_ms) {
-    char got[16];
-    unsigned n = 0;
-    got[0] = 0;
-    for (uint32_t ms = 0; ms < timeout_ms; ms++) {
-        while (USART3->STATR & USART_FLAG_RXNE) {   /* 把已到达的字节一次取完 */
-            char c = (char)(USART3->DATAR & 0xff);
-            if (n < sizeof got - 1) got[n++] = c;
-            got[n] = 0;
-            for (unsigned i = 1; i < n; i++)
-                if (got[i - 1] == 'O' && got[i] == 'K')
-                    return true;
-        }
-        system_delay_ms(1);                        /* 每 1 ms 检查一次，最多等 timeout_ms */
-    }
-    return false;
-}
-
-static void uart3_flush_rx(void) {
     while (USART3->STATR & USART_FLAG_RXNE)
         (void)USART3->DATAR;
 }
 
-/* 在指定波特率下发一条命令并等应答。 */
-static bool uart3_ask(uint32_t baud, const char *cmd, unsigned len, uint32_t timeout_ms) {
-    uart_init(UART_3, baud, DEBUG_UART_TX_PIN, DEBUG_UART_RX_PIN);
-    uart_rx_interrupt(UART_3, 0);
-    uart3_flush_rx();
-    uart_write_buffer(UART_3, (const uint8_t *)cmd, len);
-    return uart3_wait_ok(timeout_ms);
-}
-
-bool board_uart3_autobaud(bool force_9600) {
-    if (force_9600) {                 /* 菜单里强制 9600：不做任何 AT 交互 */
-        uart_init(UART_3, 9600, DEBUG_UART_TX_PIN, DEBUG_UART_RX_PIN);
-        uart_rx_interrupt(UART_3, 0);
-        uart3_fast = false;
-        return false;
-    }
-    /* 出厂 HC-06 是 9600：先招呼它，能应答就把它永久改到 115200，再按 115200 重开串口并复核。 */
-    for (unsigned tries = 0; tries < 2; tries++) {
-        if (!uart3_ask(9600, "\r\nAT\r\n", 6, 150))
-            continue;
-        (void)uart3_ask(9600, "AT+BAUD8\r\n", 11, 300);
-        if (uart3_ask(115200, "AT\r\n", 4, 150)) {
-            uart3_fast = true;
-            uart_rx_interrupt(UART_3, 0);
-            return true;
-        }
-        break;                       /* 改口失败：按 9600 继续，功能可用但慢 */
-    }
-    if (uart3_ask(115200, "AT\r\n", 4, 150)) {
-        uart3_fast = true;
-        uart_rx_interrupt(UART_3, 0);
-        return true;
-    }
-    uart_init(UART_3, 9600, DEBUG_UART_TX_PIN, DEBUG_UART_RX_PIN);
-    uart_rx_interrupt(UART_3, 0);      /* 由 board_uart3_rx_poll() 轮询计数 */
-    uart3_fast = false;
-    return false;
-}
-
-bool board_uart3_fast(void) {
-    return uart3_fast;
-}
 
 bool board_uart3_tx_ready(void) {
     return (USART3->STATR & USART_FLAG_TXE) != 0;

@@ -139,7 +139,7 @@ int main(void) {
     assert(edit_field(&m, &p, "tune time s", "15") && p.tune_duration_s == 15);
     assert(!edit_field(&m, &p, "yaw Kp", "25") && edit_field(&m, &p, "yaw Kp", "8") && p.yaw_kp == 8);
     assert(edit_field(&m, &p, "yaw Ki", "1"));
-    assert(p.img_period_s == 3 && edit_field(&m, &p, "img period s", "5") && p.img_period_s == 5);
+    assert(p.img_period_s == 6 && edit_field(&m, &p, "img period s", "5") && p.img_period_s == 5);
     assert(!edit_field(&m, &p, "img period s", "0.5") && !edit_field(&m, &p, "img period s", "61") && p.img_period_s == 5);
     p.img_period_s = APP_IMG_PERIOD_DEFAULT_S;
     p.yaw_kp = APP_YAW_KP_DEFAULT;
@@ -191,7 +191,7 @@ int main(void) {
 
     /* control page actions. */
     pick(&m, "control"); way(&m, 1);
-    assert(m.page == MENU_CONTROL && menu_count(&m) == 14);
+    assert(m.page == MENU_CONTROL && menu_count(&m) == 13);
     pick(&m, "run 30"); assert(menu_confirm(&m) == MENU_RUN30 && m.page == MENU_LIVE);
     assert(menu_count(&m) == 2 && !strcmp(menu_label(&m, 0), "stop"));
     assert(way(&m, 3) == MENU_STOP && m.page == MENU_CONTROL);
@@ -207,7 +207,6 @@ int main(void) {
     pick(&m, "gyro loop"); assert(menu_confirm(&m) == MENU_GYRO_TOGGLE);
     pick(&m, "gyro sign"); assert(menu_confirm(&m) == MENU_GYRO_SIGN);
     pick(&m, "img tx"); assert(menu_confirm(&m) == MENU_IMG_TX_TOGGLE);
-    pick(&m, "uart 115200"); assert(menu_confirm(&m) == MENU_UART3_TOGGLE);
     pick(&m, "gyro view"); assert(menu_confirm(&m) == MENU_NONE && m.page == MENU_GYRO_VIEW);
     assert(menu_confirm(&m) == MENU_GYRO_ZERO);
     assert(way(&m, 3) == MENU_NONE && m.page == MENU_CONTROL);

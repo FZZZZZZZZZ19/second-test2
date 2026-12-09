@@ -23,14 +23,8 @@ int board_imu_read(bool calibration, float *z, float *norm, float *accel);
 void board_controls_init(void);
 uint8_t board_key_code(void);
 /* UART3 (VOFA / HC-06) byte access that never waits: put only after tx_ready() is true. */
-/* 启动时把 HC-06 谈成 115200：出厂模块是 9600，会先用 AT 确认再用 AT+BAUD8 改掉。
- * 返回 true 表示链路最终是 115200；false 表示模块没应答，仍停在 9600。 */
-bool board_uart3_autobaud(bool force_9600);
-bool board_uart3_fast(void);
 bool board_uart3_tx_ready(void);
-/* UART3 收到的字节总数：用来确认模块 TX 是否真的接到 PB11。 */
+/* 取走 UART3 收到的字节（本程序不使用接收数据，只防止缓冲溢出）。 */
 void board_uart3_rx_poll(void);
-uint32_t board_uart3_rx_bytes(void);
-uint32_t board_uart3_last_rx(void);   /* 最近 4 个字节，高字节在前 */
 void board_uart3_put(uint8_t byte);
 #endif

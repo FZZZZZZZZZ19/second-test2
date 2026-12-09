@@ -128,13 +128,11 @@ static void action(MenuAction a, const ControlSnapshot *s) {
     case MENU_SPEED_LPF:
     case MENU_GYRO_TOGGLE:
     case MENU_GYRO_SIGN:
-    case MENU_IMG_TX_TOGGLE:
-    case MENU_UART3_TOGGLE: {
+    case MENU_IMG_TX_TOGGLE: {
         AppParam candidate = g_app_param;
         uint32_t flag = a == MENU_SPEED_LPF ? APP_FLAG_SPEED_LPF_OFF :
                         a == MENU_GYRO_TOGGLE ? APP_FLAG_GYRO_LOOP :
-                        a == MENU_IMG_TX_TOGGLE ? APP_FLAG_IMG_TX :
-                        a == MENU_UART3_TOGGLE ? APP_FLAG_UART3_9600 : APP_FLAG_GYRO_INVERT;
+                        a == MENU_IMG_TX_TOGGLE ? APP_FLAG_IMG_TX : APP_FLAG_GYRO_INVERT;
         candidate.flags ^= flag;
         (void)save_parameters(&candidate,s);
         break;
@@ -156,10 +154,6 @@ static void render(const ControlSnapshot *s, uint32_t now) {
             snprintf(text, sizeof text, "%c%s", i == menu.selected ? '>' : ' ', menu_label(&menu,i));
             styled_line(1+i*2,text,2,i==menu.selected);
         }
-        line(6, message);
-        snprintf(text, sizeof text, "rx %lu %08lX", (unsigned long)board_uart3_rx_bytes(),
-                 (unsigned long)board_uart3_last_rx());
-        line(8, text);
         line(7, "U/D OK K1:BACK"); return;
     }
     if (menu.page == MENU_TUNE_IMAGE) {
@@ -256,8 +250,6 @@ static void render(const ControlSnapshot *s, uint32_t now) {
                 label = g_app_param.flags & APP_FLAG_GYRO_LOOP ? "gyro loop ON" : "gyro loop OFF";
             else if (menu.page == MENU_CONTROL && !strcmp(label,"img tx"))
                 label = g_app_param.flags & APP_FLAG_IMG_TX ? "img tx ON" : "img tx OFF";
-            else if (menu.page == MENU_CONTROL && !strcmp(label,"uart 115200"))
-                label = g_app_param.flags & APP_FLAG_UART3_9600 ? "uart 9600" : "uart 115200";
             else if (menu.page == MENU_CONTROL && !strcmp(label,"gyro sign"))
                 label = g_app_param.flags & APP_FLAG_GYRO_INVERT ? "gyro sign -" : "gyro sign +";
             snprintf(text, sizeof text, "%c%s", i == menu.selected ? '>' : ' ', label);
@@ -295,15 +287,11 @@ void debug_view_poll(const ControlSnapshot *s) {
     else
         while (vofa_pos < vofa_len && board_uart3_tx_ready())
             board_uart3_put(vofa_buf[vofa_pos++]);
-    /* Boot-time autobaud normally leaves the link at 115200, where both streams fit and VOFA only yields
-     * while a picture is on the wire. If the module stayed at 9600 the link is narrow: mute VOFA whenever
-     * img tx is on, and slow it down so the pictures still get through. */
-    bool fast = board_uart3_fast();
+    /* The link is fixed at 9600 (~960 B/s): mute VOFA whenever img tx is on so pictures get it all. */
     bool img_tx_on = (g_app_param.flags & APP_FLAG_IMG_TX) != 0;
     bool stream = (vofa_enabled || (tune_active && s->mode == RUN_TUNE_RUNNING)) &&
-                  !image_tx_busy(&img_tx) && (fast || !img_tx_on);
-    if (stream && vofa_pos >= vofa_len &&
-        now - last_vofa >= (fast ? APP_VOFA_PERIOD_MS : APP_VOFA_PERIOD_SLOW_MS)) {
+                  !image_tx_busy(&img_tx) && !img_tx_on;
+    if (stream && vofa_pos >= vofa_len && now - last_vofa >= APP_VOFA_PERIOD_MS) {
         last_vofa = now;
         vofa_pack(s, vofa_buf);
         vofa_len = sizeof vofa_buf;
