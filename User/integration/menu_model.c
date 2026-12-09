@@ -194,7 +194,9 @@ MenuAction menu_confirm(MenuModel *m) {
 }
 MenuAction menu_key(MenuModel *m, uint8_t code, uint32_t now) {
     bool keypad = m->page == MENU_KEYPAD;
-    /* Installed orientation: up=5 down=4 left=2 right=6 center=1 KEY1/back=3. */
+    /* Installed orientation: up=5 down=4 left=2 right=6 center=1 KEY1/back=3, KEY2/back=0.
+     * KEY2 has no second job on these pages, so it is a second back key (it used to fall through as 7). */
+    if (code == 0) code = 3;
     if (!(code==1 || code==3 || code==4 || code==5 || (keypad && (code==2 || code==6)))) code=7;
     if (code != m->candidate) { m->candidate = code; m->candidate_ms = now; }
     if (now - m->candidate_ms < 40 || m->stable == code) return MENU_NONE;
