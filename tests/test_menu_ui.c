@@ -85,6 +85,7 @@ bool board_uart3_tx_ready(void) { return true; }
 bool board_uart3_fast(void) { return true; }   /* 启动协商成功后是 115200 */
 void board_uart3_rx_poll(void) {}
 uint32_t board_uart3_rx_bytes(void) { return 0; }
+uint32_t board_uart3_last_rx(void) { return 0; }
 void board_uart3_put(uint8_t b) { if (uart_n < sizeof uart_log) uart_log[uart_n++] = (uint8_t)b; }
 static unsigned vofa_count(void) {
     unsigned n = 0;

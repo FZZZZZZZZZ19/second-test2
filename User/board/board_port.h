@@ -31,5 +31,6 @@ bool board_uart3_tx_ready(void);
 /* UART3 收到的字节总数：用来确认模块 TX 是否真的接到 PB11。 */
 void board_uart3_rx_poll(void);
 uint32_t board_uart3_rx_bytes(void);
+uint32_t board_uart3_last_rx(void);   /* 最近 4 个字节，高字节在前 */
 void board_uart3_put(uint8_t byte);
 #endif

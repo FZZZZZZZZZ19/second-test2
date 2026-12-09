@@ -89,16 +89,20 @@ uint8_t board_key_code(void) {
 }
 static bool uart3_fast;   /* the link ended up at 115200 */
 static volatile uint32_t uart3_rx_bytes;
+static volatile uint32_t uart3_last_rx;
 
 /* 轮询取走 RX 并计数。zf 的 RX 中断在协商结束后保持关闭，收到的数据本程序不使用。 */
 void board_uart3_rx_poll(void) {
     while (USART3->STATR & USART_FLAG_RXNE) {
-        (void)USART3->DATAR;
+        uart3_last_rx = (uart3_last_rx << 8) | ((uint32_t)USART3->DATAR & 0xffu);
         uart3_rx_bytes++;
     }
 }
 uint32_t board_uart3_rx_bytes(void) {
     return uart3_rx_bytes;
+}
+uint32_t board_uart3_last_rx(void) {
+    return uart3_last_rx;
 }
 
 /* 轮询读取，直到收到 "OK" 或超时。RX 中断在协商期间关闭，避免应答被中断搬走。 */
