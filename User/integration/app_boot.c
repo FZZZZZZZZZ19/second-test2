@@ -4,10 +4,12 @@
 #include "pursuit.h"
 #include "zf_common_headfile.h"
 #include <math.h>
+#include <stdio.h>
 AppParam g_app_param;
 static uint32_t pipeline_session;
 static VisionOutput observation; /* static: the 2 KiB stack has no room for a path */
-static uint8_t last_element;     /* vision element of the previous frame, for the roundabout-exit kick */
+static uint8_t last_element;
+static uint8_t sent_state = 0xff, sent_flag = 0xff; /* 上次回传过的状态机数值，变了才发 */     /* vision element of the previous frame, for the roundabout-exit kick */
 bool app_boot_init(void) {
     board_clock_init();
     board_controls_init();
@@ -45,6 +47,18 @@ void app_main_poll(void) {
         if (snapshot.mode != RUN_TUNE_RUNNING) {
             team_vision_reset();
             last_element = 0;
+            sent_state = sent_flag = 0xff;
+        }
+        /* 状态机数值只在变化时回传一行 ASCII，省带宽也不再刷屏。 */
+        if (observation.element_debug.available) {
+            uint8_t st = observation.element_debug.state, fl = observation.element_debug.flag;
+            if (st != sent_state || fl != sent_flag) {
+                char msg[20];
+                snprintf(msg, sizeof msg, "S%u F%u", (unsigned)st, (unsigned)fl);
+                debug_view_uart_message(msg);
+                sent_state = st;
+                sent_flag = fl;
+            }
         }
         MotionRequest request = {.frame_id = frame.frame_id, .capture_ms = frame.capture_ms,
                                  .session_id = snapshot.session_id, .reused_path = observation.reused_path,

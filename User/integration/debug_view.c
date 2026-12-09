@@ -15,9 +15,19 @@ static MenuPage drawn_page;
 static uint32_t last_screen, last_image, last_vofa;
 static bool vofa_enabled, tune_active;
 static ImageTx img_tx; /* Bluetooth picture in flight; 2.8 KB */
-static unsigned pics_sent;   /* pictures handed to the UART since boot (on-screen check) */
 static uint8_t vofa_buf[20];   /* one VOFA packet queued for the non-blocking sender */
 static uint8_t vofa_len, vofa_pos;
+/* 事件文本（例如视觉状态机变化）只在需要时排队发一次，优先级高于 VOFA。 */
+static char msg_buf[24];
+static uint8_t msg_len, msg_pos;
+
+void debug_view_uart_message(const char *text) {
+    if (!text || msg_pos < msg_len)   /* 上一条还没发完就丢掉这条，避免阻塞 */
+        return;
+    snprintf(msg_buf, sizeof msg_buf, "%.20s\r\n", text);
+    msg_len = (uint8_t)strlen(msg_buf);
+    msg_pos = 0;
+}
 static VisionElementDebug tune_element;
 static uint32_t tune_request_session;
 static char message[27] = "U/D OK; K1 back";
@@ -173,9 +183,6 @@ static void render(const ControlSnapshot *s, uint32_t now) {
                 }
             }
             line(0,text);
-            snprintf(text, sizeof text, "pic %u %s", pics_sent,
-                     g_app_param.flags & APP_FLAG_IMG_TX ? "TX" : "off");
-            line(1, text);
         } else if (s->mode == RUN_TUNE_WAIT && s->reason == STOP_VISION)
             line(0,"track lost retry");
         else line(0,message);
@@ -288,6 +295,9 @@ void debug_view_poll(const ControlSnapshot *s) {
      * blocking 20-byte write would cost ~20 ms of the main loop. A picture has priority; VOFA resumes after it. */
     if (image_tx_busy(&img_tx))
         (void)image_tx_pump(&img_tx, board_uart3_tx_ready, board_uart3_put, 16);
+    else if (msg_pos < msg_len)
+        while (msg_pos < msg_len && board_uart3_tx_ready())
+            board_uart3_put((uint8_t)msg_buf[msg_pos++]);
     else
         while (vofa_pos < vofa_len && board_uart3_tx_ready())
             board_uart3_put(vofa_buf[vofa_pos++]);
@@ -310,9 +320,8 @@ void debug_view_frame(const FrameView *f, const ControlSnapshot *s, const Vision
     uint32_t now = board_time_ms();
     /* Pictures only while start is running (main-menu start, not track tune) and the control toggle is on. */
     if (tune_active && menu.parent == MENU_MAIN && s->mode == RUN_TUNE_RUNNING) {
-        if ((g_app_param.flags & APP_FLAG_IMG_TX) && image_tx_due(&img_tx, now, g_app_param.img_period_s) &&
-            image_tx_begin(&img_tx, f->pixels, f->width, f->height, f->stride, now))
-            pics_sent++;
+        if ((g_app_param.flags & APP_FLAG_IMG_TX) && image_tx_due(&img_tx, now, g_app_param.img_period_s))
+            (void)image_tx_begin(&img_tx, f->pixels, f->width, f->height, f->stride, now);
     } else
         image_tx_rearm(&img_tx);
     bool tune_preview = menu.page == MENU_TUNE_IMAGE && tune_active &&
