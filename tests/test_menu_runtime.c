@@ -117,7 +117,29 @@ static void check_steering_refinements(void) {
     tick(REQ_HALT);
 }
 
+/* After a hard turn, state 0 from vision locks the differential for a short travel. */
+static void check_post_turn_lock(void) {
+    reset();
+    start_run(0, 1.0f);
+    for (unsigned i = 0; i < 60; i++) { publish(5.0f, 1.0f); motion.element_known = true; tick(0); }
+    assert(fabsf(output.omega_command_radps) > .5f);                 /* the hard turn steers */
+    for (unsigned i = 0; i < 4; i++) { publish(.5f, 1.0f); motion.element_known = true; tick(0); }
+    assert(output.omega_command_radps == 0 && output.omega_target_radps == 0); /* state 0: no differential */
+    assert(fabsf(output.targets.left_mps - output.targets.right_mps) < .2f);
+    /* A following bend releases the lock at once, without waiting for the distance. */
+    publish(2.0f, 1.0f); motion.element_known = true; tick(0);
+    assert(fabsf(output.omega_command_radps) > .1f);
+    for (unsigned i = 0; i < 60; i++) { publish(5.0f, 1.0f); motion.element_known = true; tick(0); }
+    for (unsigned i = 0; i < 4; i++) { publish(.5f, 1.0f); motion.element_known = true; tick(0); }
+    assert(output.omega_command_radps == 0);
+    feedback.rolling_m[0] = feedback.rolling_m[1] = 2 * APP_POST_TURN_HOLD_M;  /* travel past the hold */
+    for (unsigned i = 0; i < 30; i++) { publish(.5f, 1.0f); motion.element_known = true; tick(0); }
+    assert(fabsf(output.omega_command_radps) > .1f);                 /* the lock has ended */
+    tick(REQ_HALT);
+}
+
 int main(void) {
+    check_post_turn_lock();
     check_steering_refinements();
     /* Idle: nothing is driven. */
     reset();

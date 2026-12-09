@@ -87,3 +87,9 @@ void board_controls_init(void) {
 uint8_t board_key_code(void) {
     return (uint8_t)((gpio_get_level(B14) << 2) | (gpio_get_level(B12) << 1) | gpio_get_level(D8));
 }
+bool board_uart3_tx_ready(void) {
+    return (USART3->STATR & USART_FLAG_TXE) != 0;
+}
+void board_uart3_put(uint8_t byte) {
+    USART3->DATAR = byte;
+}

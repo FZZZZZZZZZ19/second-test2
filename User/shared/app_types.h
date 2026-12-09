@@ -64,6 +64,8 @@ typedef struct {
     bool valid;              /* a fresh path was followed */
     bool reused_path;        /* the line was lost this frame; vision kept its last line */
     bool exit_kick;          /* vision entered element 4 (roundabout exit) in this frame: one-shot speed kick */
+    bool element_known;      /* element_state below is valid for this frame */
+    uint8_t element_state;   /* vision element of this frame; 0 = ordinary track */
 } MotionRequest;
 typedef enum { GYRO_WAIT, GYRO_CALIBRATING, GYRO_READY, GYRO_ERROR, GYRO_STALE } GyroStatus;
 typedef struct {

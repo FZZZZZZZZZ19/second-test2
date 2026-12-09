@@ -11,6 +11,7 @@ enum {
     F_AIM_BASE, F_AIM_GAIN, F_AIM_MAX, F_SPEED_MAX, F_SPEED_MIN, F_LAT_ACCEL, F_ACCEL, F_DECEL, F_BRAKE,
     F_STEER_KD, F_RECENTER,
     F_SPEED_KP, F_SPEED_KI, F_FF_LEFT, F_FF_RIGHT, F_DUTY_LIMIT, F_DEBUG_SPEED, F_TUNE_TIME, F_YAW_KP, F_YAW_KI,
+    F_IMG_PERIOD,
     F_TRACK, F_EFF_TRACK, F_DIA_LEFT, F_DIA_RIGHT, F_COUNTS_LEFT, F_COUNTS_RIGHT,
     F_GROUND0, F_GROUND7 = F_GROUND0 + 7, F_VISION_CENTER, F_ROUND_HOLD, F_COUNT
 };
@@ -37,6 +38,7 @@ static const Field fields[F_COUNT] = {
     [F_TUNE_TIME] = F("tune time s", tune_duration_s, APP_TUNE_MIN_S, APP_TUNE_MAX_S),
     [F_YAW_KP] = F("yaw Kp", yaw_kp, 0, APP_YAW_GAIN_MAX),
     [F_YAW_KI] = F("yaw Ki", yaw_ki, 0, APP_YAW_GAIN_MAX),
+    [F_IMG_PERIOD] = F("img period s", img_period_s, APP_IMG_PERIOD_MIN_S, APP_IMG_PERIOD_MAX_S),
     [F_TRACK] = H("wheel track mm", track_m, 30, 600),
     [F_EFF_TRACK] = H("eff track mm", effective_track_m, 0, 1500),
     [F_DIA_LEFT] = H("L wheel dia mm", wheel_left_m, 10, 300),
@@ -56,7 +58,7 @@ static const Field fields[F_COUNT] = {
 };
 #undef H
 static const char *const control_items[] = {"run 30","image","vofa","VOFA target m/s",
-    "stop","run 5","track tune","speed LPF","gyro loop","gyro view","gyro sign","back"};
+    "stop","run 5","track tune","speed LPF","gyro loop","gyro view","gyro sign","img tx","back"};
 static const char *const digits[] = {"1","2","3","DEL","4","5","6","CLR","7","8","9","-",".","0","SAVE","BACK"};
 /* First field and field count of the pages that edit a run of fields; the last item is "back". */
 static bool field_page(MenuPage page, unsigned *first, unsigned *count) {
@@ -161,6 +163,7 @@ MenuAction menu_confirm(MenuModel *m) {
         if (i == 8) return MENU_GYRO_TOGGLE;
         if (i == 9) { enter(m, MENU_GYRO_VIEW); break; }
         if (i == 10) return MENU_GYRO_SIGN;
+        if (i == 11) return MENU_IMG_TX_TOGGLE;
         if (i == 3) edit(m, F_DEBUG_SPEED);
         else { if (i == menu_count(m)-1) return menu_back(m); return MENU_STOP; }
         break;

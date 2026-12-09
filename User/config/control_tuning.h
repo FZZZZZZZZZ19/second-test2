@@ -45,5 +45,6 @@ static inline void control_param_defaults(AppParam *p) {
     /* Vision: main line-search centre column and the roundabout 3/4 minimum hold. */
     p->vision_center_px = (float)(APP_WIDTH / 2);
     p->roundabout_hold_ms = 1000.0f;
+    p->img_period_s = APP_IMG_PERIOD_DEFAULT_S;
 }
 #endif

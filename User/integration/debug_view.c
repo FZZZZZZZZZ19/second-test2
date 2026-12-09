@@ -4,6 +4,7 @@
 #include "menu_font.h"
 #include "menu_display.h"
 #include "maintenance.h"
+#include "image_tx.h"
 #include "zf_common_headfile.h"
 #include <math.h>
 #include <stdio.h>
@@ -13,6 +14,7 @@ static MenuModel menu;
 static MenuPage drawn_page;
 static uint32_t last_screen, last_image, last_vofa;
 static bool vofa_enabled, tune_active;
+static ImageTx img_tx; /* Bluetooth picture in flight; 2.8 KB */
 static VisionElementDebug tune_element;
 static uint32_t tune_request_session;
 static char message[27] = "U/D OK; K1 back";
@@ -32,14 +34,13 @@ static void styled_line(unsigned row, const char *text, unsigned scale, bool sel
 }
 static void line(unsigned row, const char *text) { styled_line(row,text,1,false); }
 static void draw_tune_element(const ControlSnapshot *s) {
-    char text[32], k[12];
-    menu_float_text(k, sizeof k, s->curvature_cmd);
-    /* k: pursuit curvature 1/m; s/f: the teammate tracer's state and flag; L: on the held arc. */
+    char text[32];
+    /* Bottom line: the state and flag the vision returned for this frame; L: running on the held arc. */
     if (tune_element.available)
-        snprintf(text, sizeof text, "k%s s%u f%u%s", k, (unsigned)tune_element.state,
+        snprintf(text, sizeof text, "state %u flag %u%s", (unsigned)tune_element.state,
                  (unsigned)tune_element.flag, s->lost ? " L" : "");
     else
-        snprintf(text, sizeof text, "k%s %s", k, s->lost ? "LOST" : "ok");
+        snprintf(text, sizeof text, "state - %s", s->lost ? "LOST" : "ok");
     styled_line(9,text,1,true);
 }
 static void note(const char *text) { snprintf(message, sizeof message, "%.26s", text); }
@@ -51,6 +52,7 @@ static void stop_all(const ControlSnapshot *s) {
 }
 void debug_view_init(void) {
     menu_init(&menu);
+    image_tx_init(&img_tx);
     drawn_page = (MenuPage)255;
     menu_display_init();
     clear_screen();
@@ -122,10 +124,12 @@ static void action(MenuAction a, const ControlSnapshot *s) {
     }
     case MENU_SPEED_LPF:
     case MENU_GYRO_TOGGLE:
-    case MENU_GYRO_SIGN: {
+    case MENU_GYRO_SIGN:
+    case MENU_IMG_TX_TOGGLE: {
         AppParam candidate = g_app_param;
         uint32_t flag = a == MENU_SPEED_LPF ? APP_FLAG_SPEED_LPF_OFF :
-                        a == MENU_GYRO_TOGGLE ? APP_FLAG_GYRO_LOOP : APP_FLAG_GYRO_INVERT;
+                        a == MENU_GYRO_TOGGLE ? APP_FLAG_GYRO_LOOP :
+                        a == MENU_IMG_TX_TOGGLE ? APP_FLAG_IMG_TX : APP_FLAG_GYRO_INVERT;
         candidate.flags ^= flag;
         (void)save_parameters(&candidate,s);
         break;
@@ -241,6 +245,8 @@ static void render(const ControlSnapshot *s, uint32_t now) {
                 label = g_app_param.flags & APP_FLAG_SPEED_LPF_OFF ? "speed LPF OFF" : "speed LPF ON";
             else if (menu.page == MENU_CONTROL && !strcmp(label,"gyro loop"))
                 label = g_app_param.flags & APP_FLAG_GYRO_LOOP ? "gyro loop ON" : "gyro loop OFF";
+            else if (menu.page == MENU_CONTROL && !strcmp(label,"img tx"))
+                label = g_app_param.flags & APP_FLAG_IMG_TX ? "img tx ON" : "img tx OFF";
             else if (menu.page == MENU_CONTROL && !strcmp(label,"gyro sign"))
                 label = g_app_param.flags & APP_FLAG_GYRO_INVERT ? "gyro sign -" : "gyro sign +";
             snprintf(text, sizeof text, "%c%s", i == menu.selected ? '>' : ' ', label);
@@ -271,7 +277,10 @@ void debug_view_poll(const ControlSnapshot *s) {
     action(a, s);
     /* VOFA also streams while a start / track tune run is following the path: target vs measured wheel
      * speed shows whether jitter comes from the command (targets) or from the wheel loop (measured). */
-    bool stream = vofa_enabled || (tune_active && s->mode == RUN_TUNE_RUNNING);
+    /* A picture owns UART3 while it is in flight: its bytes go out as the port frees up (never waiting), and
+     * VOFA packets pause so the two streams never mix. */
+    (void)image_tx_pump(&img_tx, board_uart3_tx_ready, board_uart3_put, 16);
+    bool stream = (vofa_enabled || (tune_active && s->mode == RUN_TUNE_RUNNING)) && !image_tx_busy(&img_tx);
     if (stream && now - last_vofa >= 20) {
         last_vofa = now;
         uint8_t packet[20]; vofa_pack(s, packet);
@@ -284,6 +293,12 @@ void debug_view_poll(const ControlSnapshot *s) {
 void debug_view_frame(const FrameView *f, const ControlSnapshot *s, const VisionPoint preview[3],
                       VisionElementDebug element_debug) {
     uint32_t now = board_time_ms();
+    /* Pictures only while start is running (main-menu start, not track tune) and the control toggle is on. */
+    if (tune_active && menu.parent == MENU_MAIN && s->mode == RUN_TUNE_RUNNING) {
+        if ((g_app_param.flags & APP_FLAG_IMG_TX) && image_tx_due(&img_tx, now, g_app_param.img_period_s))
+            (void)image_tx_begin(&img_tx, f->pixels, f->width, f->height, f->stride, now);
+    } else
+        image_tx_rearm(&img_tx);
     bool tune_preview = menu.page == MENU_TUNE_IMAGE && tune_active &&
         (s->mode == RUN_TUNE_WAIT || s->mode == RUN_TUNE_RUNNING) &&
         now - last_image >= TUNE_PREVIEW_PERIOD_MS;

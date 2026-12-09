@@ -101,6 +101,10 @@ int main(void) {
     param_defaults(&q); q.recenter_gain = -.1f; assert(!param_valid(&q));
     param_defaults(&q); q.vision_center_px = APP_WIDTH; assert(!param_valid(&q));
     param_defaults(&q); q.roundabout_hold_ms = -1; assert(!param_valid(&q));
+    param_defaults(&q); assert(q.img_period_s == 3);
+    param_defaults(&q); q.img_period_s = .5f; assert(!param_valid(&q));
+    param_defaults(&q); q.img_period_s = 61; assert(!param_valid(&q));
+    param_defaults(&q); q.flags = APP_FLAG_IMG_TX; assert(param_valid(&q));
 
     /* Schema 22 appends vision_center_px and roundabout_hold_ms; a schema 21 record (36 floats)
      * still loads and takes the defaults for them, keeping everything it carried. */
@@ -122,6 +126,23 @@ int main(void) {
     assert(!param_decode(old21, &q, &seq)); /* schema 21 with the schema 22 float count */
     param_defaults(&p);
 
+    /* Schema 23 appends img_period_s and the IMG_TX flag; a schema 22 record (38 floats) still loads with
+     * the 3 s default and the toggle off. */
+    p.img_period_s = 7; p.flags |= APP_FLAG_IMG_TX; p.vision_center_px = 91;
+    assert(param_encode(&p, 12, rec) && param_decode(rec, &q, &seq) && seq == 12);
+    assert(q.img_period_s == 7 && (q.flags & APP_FLAG_IMG_TX) && memcmp(&p, &q, sizeof p) == 0);
+    uint8_t old22[APP_PARAM_RECORD_BYTES];
+    memcpy(old22, rec, sizeof old22);
+    put32(old22 + 4, 22); put32(old22 + 12, 38);
+    put32(old22 + 16, APP_FLAG_GYRO_LOOP);
+    memset(old22 + 32 + 38 * 4, 0xff, 4); /* the float did not exist in schema 22 */
+    put32(old22 + 248, app_crc32(old22, 248));
+    assert(param_decode(old22, &q, &seq) && seq == 12 && q.vision_center_px == 91);
+    assert(q.img_period_s == APP_IMG_PERIOD_DEFAULT_S && q.flags == APP_FLAG_GYRO_LOOP);
+    put32(old22 + 12, 39); put32(old22 + 248, app_crc32(old22, 248));
+    assert(!param_decode(old22, &q, &seq)); /* schema 22 with the schema 23 float count */
+    param_defaults(&p);
+
     /* The V1.8 record still loads: geometry, calibration and wheel-speed tuning survive. */
     make_legacy(rec);
     assert(param_decode(rec, &q, &seq) && seq == 5);
@@ -139,6 +160,6 @@ int main(void) {
     assert(q.aim_base_m == p.aim_base_m && q.lat_accel_mps2 == p.lat_accel_mps2);
     put32(rec + 12, 54u); put32(rec + 248, app_crc32(rec, 248));
     assert(!param_decode(rec, &q, &seq)); /* wrong float count */
-    puts("PASS: counter/CRC, schema 22 round trip, schema 21 load, validation, schema 17 migration");
+    puts("PASS: counter/CRC, schema 23 round trip, schema 22 and 21 load, validation, schema 17 migration");
     return 0;
 }

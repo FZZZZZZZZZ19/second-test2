@@ -22,4 +22,7 @@ bool board_imu_init(void);
 int board_imu_read(bool calibration, float *z, float *norm, float *accel);
 void board_controls_init(void);
 uint8_t board_key_code(void);
+/* UART3 (VOFA / HC-06) byte access that never waits: put only after tx_ready() is true. */
+bool board_uart3_tx_ready(void);
+void board_uart3_put(uint8_t byte);
 #endif

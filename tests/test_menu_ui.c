@@ -1,3 +1,4 @@
+#include "image_tx.h"
 #include "app_runtime.h"
 #include "maintenance.h"
 #include "menu_display.h"
@@ -79,6 +80,9 @@ void uart_write_buffer(int uart,const uint8_t *p,unsigned len) {
     }
     packets++;
 }
+static unsigned image_bytes;
+bool board_uart3_tx_ready(void) { return true; }
+void board_uart3_put(uint8_t b) { (void)b; image_bytes++; }
 void pit_disable(int timer) { assert(timer==6); }
 void pit_ms_init(int timer,unsigned period) { assert(timer==6 && period==5); }
 static void poll(unsigned dt) { now+=dt; debug_view_poll(&s); }
@@ -97,7 +101,7 @@ int main(void) {
     assert(screen[16][0]==0 && screen[48][0]==255); /* selected row is inverted */
     unsigned tiles_before=rgb_tiles; poll(100); assert(rgb_tiles==tiles_before); /* static UI does not repaint */
     hold(); assert(capture && requests==REQ_TRACK_START);
-    assert_tune_element_row("k0.000 ok");
+    assert_tune_element_row("state - ok");
     requests=0; s.mode=RUN_TUNE_WAIT; s.session_id++; poll(5);
     assert(capture && requests==0);
     s.mode=RUN_TUNE_RUNNING; s.speed_plan_mps=1.0f; poll(100);
@@ -116,12 +120,33 @@ int main(void) {
     assert(f.pixels[0]==11 && f.pixels[30]==17); /* owned frame stays stable */
     debug_view_frame(&f,&s,v,(VisionElementDebug){4,11,true});
     assert(images==1 && red_lines==5); /* 4 preview marks + the MCenter vertical line */
-    assert_tune_element_row("k0.000 s4 f11");
+    assert_tune_element_row("state 4 flag 11");
     FrameView next_frame=f; next_frame.frame_id++;
     poll(33); debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
     assert(images==1); /* Main-menu start uses track tune's preview period. */
     poll(67); debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
     assert(images==2);
+    /* Bluetooth picture: nothing while the toggle is off; with it on, start sends one picture per period
+     * through UART3 (16 bytes per poll at most), and VOFA packets pause while it is in flight. */
+    assert(image_bytes==0);
+    debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
+    for(unsigned i=0;i<20;i++) poll(1);
+    assert(image_bytes==0);
+    g_app_param.flags |= APP_FLAG_IMG_TX;
+    debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
+    unsigned vofa_before=packets;
+    for(unsigned i=0;i<100;i++) { poll(1); assert(packets==vofa_before && image_bytes==16*(i+1)); }
+    while(image_bytes<IMG_TX_FRAME) poll(1);
+    assert(image_bytes==IMG_TX_FRAME);
+    poll(25); assert(packets>vofa_before);                       /* VOFA is back once the picture is out */
+    debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
+    poll(1); assert(image_bytes==IMG_TX_FRAME);                  /* the period (3 s) has not passed */
+    poll(3000); debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
+    while(image_bytes<2*IMG_TX_FRAME) poll(1);
+    assert(image_bytes==2*IMG_TX_FRAME);
+    g_app_param.flags &= ~APP_FLAG_IMG_TX;
+    poll(3100); debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
+    poll(5); assert(image_bytes==2*IMG_TX_FRAME);                /* toggle off: no more pictures */
     unsigned restarts=resumes; camera_frame_release(f.frame_id);
     assert(capture && resumes==restarts); /* no per-frame DMA reset */
     back(); assert(!capture && (requests&REQ_HALT));
@@ -200,7 +225,7 @@ int main(void) {
     back(); assert(requests&REQ_HALT);
     requests=0; click(); hold(); /* run 5 -> track tune */
     assert(capture && requests==REQ_TRACK_TUNE);
-    assert_tune_element_row("k0.000 ok");
+    assert_tune_element_row("state - ok");
     s.stamp_ms++; poll(5); /* An unrelated tick does not acknowledge the request. */
     assert(capture);
     s.mode=RUN_TUNE_WAIT; s.session_id++; poll(5);
@@ -208,15 +233,15 @@ int main(void) {
     unsigned tune_images=images, tune_red_lines=red_lines;
     debug_view_frame(&f,&s,v,(VisionElementDebug){4,11,true});
     assert(images==tune_images+1 && red_lines==tune_red_lines+5);
-    assert_tune_element_row("k0.000 s4 f11");
+    assert_tune_element_row("state 4 flag 11");
     s.mode=RUN_TUNE_RUNNING; s.stamp_ms++; s.tune_remaining_ms=3500; poll(5);
     debug_view_frame(&f,&s,v,(VisionElementDebug){2,3,true});
     assert(images==tune_images+1); /* Throttled preview. */
-    assert_tune_element_row("k0.000 s4 f11");
+    assert_tune_element_row("state 4 flag 11");
     poll(100); debug_view_frame(&next_frame,&s,v,(VisionElementDebug){2,3,true});
     assert(images==tune_images+2);
     assert_text_row(0,"3.5s 1.000m/s",false);
-    assert_tune_element_row("k0.000 s2 f3");
+    assert_tune_element_row("state 2 flag 3");
     unsigned retry_resumes=resumes;
     s.mode=RUN_TUNE_WAIT; s.reason=STOP_VISION; s.session_id++; poll(100);
     assert(capture && resumes==retry_resumes);
@@ -224,7 +249,7 @@ int main(void) {
     assert(!capture);
     poll(100); debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
     assert(images==tune_images+2);
-    assert_tune_element_row("k0.000 s2 f3");
+    assert_tune_element_row("state 2 flag 3");
     back(); assert(requests&REQ_HALT);
     click(); hold(); /* track tune -> speed LPF */
     assert(g_app_param.flags & APP_FLAG_SPEED_LPF_OFF);

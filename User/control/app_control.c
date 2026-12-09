@@ -19,6 +19,8 @@ static float last_track_speed;  /* last planned speed from a fresh path */
 static volatile bool initialized, camera_ok;
 static GyroMeasurement gyro_latest;
 static float yaw_integral;
+static bool prev_hard_turn, post_turn; /* post-turn differential lock (see APP_POST_TURN_HOLD_M) */
+static float post_turn_dist0;
 static float omega_lpf;         /* the turn command actually sent; low-passed against frame-rate steps */
 static SteerRate steer;         /* d(kappa)/dt over fresh frames: the damping term */
 static float good_gyro_angle;   /* gyro angle when `good` arrived */
@@ -45,6 +47,7 @@ void app_control_init(void) {
     memset(&plan, 0, sizeof(plan));
     yaw_integral = 0;
     omega_lpf = 0;
+    prev_hard_turn = post_turn = false;
     last_track_speed = 0;
     good_dist_m = 0;
     steer_rate_reset(&steer);
@@ -64,6 +67,7 @@ static void clear_outputs(void) {
     status.lost = false;
     yaw_integral = 0;
     omega_lpf = 0;
+    prev_hard_turn = post_turn = false;
     kick_on = false;
     kick_frame = 0;
     steer_rate_reset(&steer);
@@ -301,6 +305,29 @@ void app_control_tick_isr(void) {
              * at the frame rate, which the wheel loops turn into a visible high-frequency wobble. */
             omega_lpf += app_clamp(dt / (APP_TURN_LPF_S + dt), 0, 1) * (omega - omega_lpf);
             omega = omega_lpf;
+            /* Post-turn lock: a hard turn just ended and vision reports state 0 -> no more differential for a
+             * short travel, so the car runs out of the corner straight instead of swinging. */
+            if (!lost) {
+                if (fabsf(good.curvature_cmd) >= APP_TURN_KAPPA_LO) {
+                    prev_hard_turn = true;
+                    post_turn = false;
+                } else if (prev_hard_turn && good.element_known && good.element_state == 0) {
+                    prev_hard_turn = false;
+                    post_turn = true;
+                    post_turn_dist0 = dist_now_m;
+                }
+                if (good.element_known && good.element_state != 0)
+                    prev_hard_turn = post_turn = false;
+                if (fabsf(good.curvature_cmd) >= APP_POST_TURN_RELEASE_KAPPA)
+                    post_turn = false; /* continuous bends: the next one is not blocked */
+            }
+            if (post_turn && dist_now_m - post_turn_dist0 > APP_POST_TURN_HOLD_M)
+                post_turn = false;
+            const bool lock = post_turn && fabsf(curvature) < APP_POST_TURN_RELEASE_KAPPA;
+            if (lock) {
+                omega = 0;
+                omega_lpf = 0;
+            }
             bool ok = true;
             StopReason failure = STOP_NONFINITE;
             status.omega_target_radps = omega;
@@ -309,6 +336,10 @@ void app_control_tick_isr(void) {
                          status.gyro.rate_radps, dt, status.targets.limited, &omega);
                 if (!ok)
                     failure = STOP_GYRO;
+            }
+            if (lock) {
+                omega = 0; /* the yaw loop must not recreate the differential either */
+                yaw_integral = 0;
             }
             status.omega_command_radps = ok ? omega : 0;
             status.curvature_cmd = curvature;

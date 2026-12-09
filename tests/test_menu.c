@@ -123,9 +123,9 @@ int main(void) {
     assert(way(&m, 3) == MENU_NONE && m.page == MENU_DRIVE);
     way(&m, 3);
 
-    /* control parameters (speed loop, tuning, yaw gains). */
+    /* control parameters (speed loop, tuning, yaw gains, img period). */
     pick(&m, "control"); way(&m, 1);
-    assert(m.page == MENU_PARAMS && !strcmp(menu_title(&m), "control parameters") && menu_count(&m) == 10);
+    assert(m.page == MENU_PARAMS && !strcmp(menu_title(&m), "control parameters") && menu_count(&m) == 11);
     assert(edit_field(&m, &p, "speed Kp", "0.8") && fabsf(p.speed_kp - .8f) < 1e-6f);
     assert(edit_field(&m, &p, "duty limit 0..0.8", "0.5") && fabsf(p.duty_limit - .5f) < 1e-6f);
     assert(!edit_field(&m, &p, "duty limit 0..0.8", "0.9"));
@@ -134,6 +134,9 @@ int main(void) {
     assert(edit_field(&m, &p, "tune time s", "15") && p.tune_duration_s == 15);
     assert(!edit_field(&m, &p, "yaw Kp", "25") && edit_field(&m, &p, "yaw Kp", "8") && p.yaw_kp == 8);
     assert(edit_field(&m, &p, "yaw Ki", "1"));
+    assert(p.img_period_s == 3 && edit_field(&m, &p, "img period s", "5") && p.img_period_s == 5);
+    assert(!edit_field(&m, &p, "img period s", "0.5") && !edit_field(&m, &p, "img period s", "61") && p.img_period_s == 5);
+    p.img_period_s = APP_IMG_PERIOD_DEFAULT_S;
     p.yaw_kp = APP_YAW_KP_DEFAULT;
     assert(param_valid(&p));
     way(&m, 3);
@@ -183,7 +186,7 @@ int main(void) {
 
     /* control page actions. */
     pick(&m, "control"); way(&m, 1);
-    assert(m.page == MENU_CONTROL && menu_count(&m) == 12);
+    assert(m.page == MENU_CONTROL && menu_count(&m) == 13);
     pick(&m, "run 30"); assert(menu_confirm(&m) == MENU_RUN30 && m.page == MENU_LIVE);
     assert(menu_count(&m) == 2 && !strcmp(menu_label(&m, 0), "stop"));
     assert(way(&m, 3) == MENU_STOP && m.page == MENU_CONTROL);
@@ -198,6 +201,7 @@ int main(void) {
     pick(&m, "speed LPF"); assert(menu_confirm(&m) == MENU_SPEED_LPF);
     pick(&m, "gyro loop"); assert(menu_confirm(&m) == MENU_GYRO_TOGGLE);
     pick(&m, "gyro sign"); assert(menu_confirm(&m) == MENU_GYRO_SIGN);
+    pick(&m, "img tx"); assert(menu_confirm(&m) == MENU_IMG_TX_TOGGLE);
     pick(&m, "gyro view"); assert(menu_confirm(&m) == MENU_NONE && m.page == MENU_GYRO_VIEW);
     assert(menu_confirm(&m) == MENU_GYRO_ZERO);
     assert(way(&m, 3) == MENU_NONE && m.page == MENU_CONTROL);

@@ -28,6 +28,10 @@
 #define APP_RECENTER_AIM_M 0.20f       /* near aim distance along the path for the recentering */
 #define APP_LATENCY_MAX_ROT_RAD 1.0f   /* gyro latency compensation is skipped beyond this rotation */
 /* Run start and vision loss. */
+/* Bluetooth picture transfer during start: seconds between two pictures. */
+#define APP_IMG_PERIOD_DEFAULT_S 3.0f
+#define APP_IMG_PERIOD_MIN_S 1.0f
+#define APP_IMG_PERIOD_MAX_S 60.0f
 #define APP_TUNE_DEFAULT_S 10.0f
 #define APP_TUNE_MIN_S 0.5f
 #define APP_TUNE_MAX_S 30.0f
@@ -39,6 +43,11 @@
 #define APP_EXIT_KICK_ELEMENT 4u
 #define APP_EXIT_KICK_MPS 0.5f
 #define APP_EXIT_KICK_MS 150u
+/* After a hard turn, once vision is back to state 0 (ordinary track) the differential is forbidden for this travel,
+ * so the car does not keep swinging out of the corner. A new hard turn (|kappa| >= APP_TURN_KAPPA_LO) or any
+ * non-zero element ends the hold at once. */
+#define APP_POST_TURN_HOLD_M 0.10f
+#define APP_POST_TURN_RELEASE_KAPPA 1.5f /* a curvature this large is the next bend: release the lock at once */
 #define APP_LOST_HOLD_M 0.30f      /* keep the last arc this far, fading linearly to straight */
 #define APP_LOST_HOLD_FULL_MS 40u  /* ...and also in time: full hold for this long after the last good frame */
 #define APP_LOST_HOLD_FADE_MS 80u  /* ...then fading to straight over this long (a pivot covers little distance) */

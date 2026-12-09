@@ -47,7 +47,9 @@ void app_main_poll(void) {
         }
         MotionRequest request = {.frame_id = frame.frame_id, .capture_ms = frame.capture_ms,
                                  .session_id = snapshot.session_id, .reused_path = observation.reused_path,
-                                 .exit_kick = exit_kick};
+                                 .exit_kick = exit_kick,
+                                 .element_known = observation.element_debug.available,
+                                 .element_state = observation.element_debug.state};
         PursuitOutput pursuit;
         float speed_now = snapshot.feedback.valid
             ? .5f * (snapshot.feedback.speed_mps[0] + snapshot.feedback.speed_mps[1]) : 0;
