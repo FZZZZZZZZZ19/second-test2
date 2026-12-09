@@ -46,6 +46,7 @@ static void draw_tune_element(const ControlSnapshot *s) {
     styled_line(9,text,1,true);
 }
 static void note(const char *text) { snprintf(message, sizeof message, "%.26s", text); }
+void debug_view_note(const char *text) { note(text); }
 static void stop_all(const ControlSnapshot *s) {
     vofa_enabled = false; tune_active = false;
     app_exchange_request(s->mode == RUN_FAULT ? REQ_RESET : REQ_HALT);
@@ -153,6 +154,7 @@ static void render(const ControlSnapshot *s, uint32_t now) {
             snprintf(text, sizeof text, "%c%s", i == menu.selected ? '>' : ' ', menu_label(&menu,i));
             styled_line(1+i*2,text,2,i==menu.selected);
         }
+        line(6, message);
         line(7, "U/D OK K1:BACK"); return;
     }
     if (menu.page == MENU_TUNE_IMAGE) {
