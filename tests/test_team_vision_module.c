@@ -102,6 +102,12 @@ int main(void) {
     assert(!vision_element_entered(&prev, &e0, 4) && prev == 0);
     assert(vision_element_entered(&prev, &e4, 4));                   /* leaving and entering again kicks again */
     assert(!vision_element_entered(&prev, &e3, 4));
+    /* "S2 only" debug mode reports only while the state is 2 (left Y). */
+    assert(!vision_s2_only_due(&none) && !vision_s2_only_due(&e3) && vision_s2_only_due(&e4) == false);
+    VisionElementDebug y2 = {2, 0, true};
+    assert(vision_s2_only_due(&y2));
+    VisionElementDebug y2_noinfo = {2, 0, false};
+    assert(!vision_s2_only_due(&y2_noinfo));
     puts("PASS: teammate vision to ground path to pursuit sign, lost line, bad calibration and frame");
     return 0;
 }

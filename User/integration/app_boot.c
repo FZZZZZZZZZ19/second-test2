@@ -56,19 +56,27 @@ void app_main_poll(void) {
         /* 状态机数值只在变化时回传一行 ASCII；图传开着时链路全给图片，状态一律不发。 */
         if (observation.element_debug.available && !(g_app_param.flags & APP_FLAG_IMG_TX) &&
             !debug_view_binary_stream()) {
-            uint8_t st = observation.element_debug.state, fl = observation.element_debug.flag;
-            /* 只发 state 时忽略 flag：flag 常常每帧来回跳，会把链路刷满 */
-            bool state_only = (g_app_param.flags & APP_FLAG_STATE_ONLY) != 0;
-            uint8_t cmp_flag = state_only ? 0xFF : fl;
-            if (st != sent_state || cmp_flag != sent_flag) {   /* 变了才发 */
-                char msg[20];
-                if (state_only)
-                    snprintf(msg, sizeof msg, "S%u", (unsigned)st);
-                else
-                    snprintf(msg, sizeof msg, "S%u F%u", (unsigned)st, (unsigned)fl);
-                debug_view_uart_message(msg);
-                sent_state = st;
-                sent_flag = cmp_flag;
+            if (g_app_param.flags & APP_FLAG_S2_ONLY) {
+                /* 只检查 Y：状态是 2 就一直回传 "S2"，不是 2 就什么都不发。回到普通模式后
+                 * sent_state 置回无效，下一帧会把当前状态重新报一次。 */
+                if (vision_s2_only_due(&observation.element_debug))
+                    debug_view_uart_message("S2");
+                sent_state = sent_flag = 0xff;
+            } else {
+                uint8_t st = observation.element_debug.state, fl = observation.element_debug.flag;
+                /* 只发 state 时忽略 flag：flag 常常每帧来回跳，会把链路刷满 */
+                bool state_only = (g_app_param.flags & APP_FLAG_STATE_ONLY) != 0;
+                uint8_t cmp_flag = state_only ? 0xFF : fl;
+                if (st != sent_state || cmp_flag != sent_flag) {   /* 变了才发 */
+                    char msg[20];
+                    if (state_only)
+                        snprintf(msg, sizeof msg, "S%u", (unsigned)st);
+                    else
+                        snprintf(msg, sizeof msg, "S%u F%u", (unsigned)st, (unsigned)fl);
+                    debug_view_uart_message(msg);
+                    sent_state = st;
+                    sent_flag = cmp_flag;
+                }
             }
         }
         MotionRequest request = {.frame_id = frame.frame_id, .capture_ms = frame.capture_ms,

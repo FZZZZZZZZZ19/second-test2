@@ -61,7 +61,8 @@ static const Field fields[F_COUNT] = {
 };
 #undef H
 static const char *const control_items[] = {"run 30","image","vofa","VOFA target m/s",
-    "stop","run 5","track tune","speed LPF","gyro loop","gyro view","gyro sign","img tx","remote","hc06 115200","state msg","back"};
+    "stop","run 5","track tune","speed LPF","gyro loop","gyro view","gyro sign","img tx","remote","hc06 115200","state msg",
+    "S2 only","back"};
 static const char *const digits[] = {"1","2","3","DEL","4","5","6","CLR","7","8","9","-",".","0","SAVE","BACK"};
 /* First field and field count of the pages that edit a run of fields; the last item is "back". */
 static bool field_page(MenuPage page, unsigned *first, unsigned *count) {
@@ -170,6 +171,7 @@ MenuAction menu_confirm(MenuModel *m) {
         if (i == 12) return MENU_REMOTE;
         if (i == 13) return MENU_HC06_115200;
         if (i == 14) return MENU_STATE_MSG;
+        if (i == 15) return MENU_S2_ONLY;
         if (i == 3) edit(m, F_DEBUG_SPEED);
         else { if (i == menu_count(m)-1) return menu_back(m); return MENU_STOP; }
         break;

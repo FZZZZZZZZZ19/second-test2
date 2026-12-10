@@ -16,6 +16,11 @@ typedef struct {
 
 /* True only on the frame where the vision element becomes `element` (it was something else before).
  * `prev` is the caller's memory of the last element seen; a frame without element info changes nothing. */
+/* "S2 only" debug mode: the link reports only while the vision state is 2 (left Y). */
+static inline bool vision_s2_only_due(const VisionElementDebug *d) {
+    return d->available && d->state == 2;
+}
+
 static inline bool vision_element_entered(uint8_t *prev, const VisionElementDebug *d, uint8_t element) {
     if (!d->available)
         return false;

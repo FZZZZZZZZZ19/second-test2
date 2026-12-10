@@ -105,6 +105,7 @@ int main(void) {
     param_defaults(&q); q.img_period_s = .5f; assert(!param_valid(&q));
     param_defaults(&q); q.img_period_s = 61; assert(!param_valid(&q));
     param_defaults(&q); q.flags = APP_FLAG_IMG_TX; assert(param_valid(&q));
+    param_defaults(&q); q.flags = APP_FLAG_S2_ONLY; assert(param_valid(&q));
     param_defaults(&q); assert(q.turn_boost == APP_TURN_BOOST_DEFAULT);
     param_defaults(&q); q.turn_boost = 0; assert(param_valid(&q));
     param_defaults(&q); q.turn_boost = 1; assert(param_valid(&q));
@@ -156,7 +157,9 @@ int main(void) {
     param_defaults(&p);
     p.turn_boost = .25f; p.remote_duty = .4f; p.aim_base_m = .37f;
     assert(param_encode(&p, 13, rec) && param_decode(rec, &q, &seq) && seq == 13);
-    assert(q.turn_boost == .25f && memcmp(&p, &q, sizeof p) == 0);   /* round trip */
+    p.flags |= APP_FLAG_S2_ONLY;
+    assert(param_encode(&p, 13, rec) && param_decode(rec, &q, &seq) && seq == 13);
+    assert(q.turn_boost == .25f && (q.flags & APP_FLAG_S2_ONLY) && memcmp(&p, &q, sizeof p) == 0);
     uint8_t old24[APP_PARAM_RECORD_BYTES];
     memcpy(old24, rec, sizeof old24);
     put32(old24 + 4, 24); put32(old24 + 12, 40);

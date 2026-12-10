@@ -149,11 +149,13 @@ static void action(MenuAction a, const ControlSnapshot *s) {
     case MENU_GYRO_TOGGLE:
     case MENU_GYRO_SIGN:
     case MENU_STATE_MSG:
-    case MENU_IMG_TX_TOGGLE: {
+    case MENU_IMG_TX_TOGGLE:
+    case MENU_S2_ONLY: {
         AppParam candidate = g_app_param;
         uint32_t flag = a == MENU_SPEED_LPF ? APP_FLAG_SPEED_LPF_OFF :
                         a == MENU_GYRO_TOGGLE ? APP_FLAG_GYRO_LOOP :
                         a == MENU_STATE_MSG ? APP_FLAG_STATE_ONLY :
+                        a == MENU_S2_ONLY ? APP_FLAG_S2_ONLY :
                         a == MENU_IMG_TX_TOGGLE ? APP_FLAG_IMG_TX : APP_FLAG_GYRO_INVERT;
         candidate.flags ^= flag;
         if (!save_parameters(&candidate,s))
@@ -303,6 +305,8 @@ static void render(const ControlSnapshot *s, uint32_t now) {
                 label = g_app_param.flags & APP_FLAG_IMG_TX ? "img tx ON" : "img tx OFF";
             else if (menu.page == MENU_CONTROL && !strcmp(label,"state msg"))
                 label = g_app_param.flags & APP_FLAG_STATE_ONLY ? "state msg S" : "state msg S+F";
+            else if (menu.page == MENU_CONTROL && !strcmp(label,"S2 only"))
+                label = g_app_param.flags & APP_FLAG_S2_ONLY ? "S2 only ON" : "S2 only OFF";
             else if (menu.page == MENU_CONTROL && !strcmp(label,"gyro sign"))
                 label = g_app_param.flags & APP_FLAG_GYRO_INVERT ? "gyro sign -" : "gyro sign +";
             snprintf(text, sizeof text, "%c%s", i == menu.selected ? '>' : ' ', label);
