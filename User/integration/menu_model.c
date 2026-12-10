@@ -9,7 +9,7 @@ typedef struct { const char *name; size_t offset; float min, max, ui_scale; } Fi
 /* Field order is the page order: each page edits a consecutive run of fields. */
 enum {
     F_AIM_BASE, F_AIM_GAIN, F_AIM_MAX, F_SPEED_MAX, F_SPEED_MIN, F_LAT_ACCEL, F_ACCEL, F_DECEL, F_BRAKE,
-    F_STEER_KD, F_RECENTER,
+    F_STEER_KD, F_RECENTER, F_TURN_BOOST,
     F_SPEED_KP, F_SPEED_KI, F_FF_LEFT, F_FF_RIGHT, F_DUTY_LIMIT, F_DEBUG_SPEED, F_TUNE_TIME, F_YAW_KP, F_YAW_KI,
     F_IMG_PERIOD, F_REMOTE_DUTY,
     F_TRACK, F_EFF_TRACK, F_DIA_LEFT, F_DIA_RIGHT, F_COUNTS_LEFT, F_COUNTS_RIGHT,
@@ -29,6 +29,7 @@ static const Field fields[F_COUNT] = {
     [F_BRAKE] = F("brake duty", brake_duty, 0, .8f),
     [F_STEER_KD] = F("steer Kd s", steer_kd_s, 0, .5f),
     [F_RECENTER] = F("recenter 0..1", recenter_gain, 0, 1),
+    [F_TURN_BOOST] = F("turn boost 0..1", turn_boost, 0, 1),
     [F_SPEED_KP] = F("speed Kp", speed_kp, 0, 10000),
     [F_SPEED_KI] = F("speed Ki", speed_ki, 0, 10000),
     [F_FF_LEFT] = F("left FF", ff_left, 0, 10000),

@@ -14,7 +14,7 @@ float pursuit_curvature(float aim_x, float aim_z);
 /* Curvature ceiling (APP_KAPPA_MAX). The turn rate is limited by the fast wheel in motion_plan, not here. */
 float pursuit_curvature_limit(const AppParam *p);
 /* Speed used for omega = -speed * kappa. Equal to the planned speed on gentle arcs; on sharp ones (kappa from
- * APP_TURN_KAPPA_LO to HI) it blends up to APP_TURN_BOOST_RATIO * max speed, so a hard turn is not slow just
+ * APP_TURN_KAPPA_LO to HI) it blends up to turn_boost * max speed (menu: drive / turn boost), so a hard turn is not slow just
  * because the speed plan slowed the car for the corner: the slow wheel stops and the fast wheel jumps. */
 float pursuit_turn_speed(const AppParam *p, float v, float curvature);
 

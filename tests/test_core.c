@@ -105,6 +105,11 @@ int main(void) {
     param_defaults(&q); q.img_period_s = .5f; assert(!param_valid(&q));
     param_defaults(&q); q.img_period_s = 61; assert(!param_valid(&q));
     param_defaults(&q); q.flags = APP_FLAG_IMG_TX; assert(param_valid(&q));
+    param_defaults(&q); assert(q.turn_boost == APP_TURN_BOOST_DEFAULT);
+    param_defaults(&q); q.turn_boost = 0; assert(param_valid(&q));
+    param_defaults(&q); q.turn_boost = 1; assert(param_valid(&q));
+    param_defaults(&q); q.turn_boost = 1.1f; assert(!param_valid(&q));
+    param_defaults(&q); q.turn_boost = -.1f; assert(!param_valid(&q));
 
     /* Schema 22 appends vision_center_px and roundabout_hold_ms; a schema 21 record (36 floats)
      * still loads and takes the defaults for them, keeping everything it carried. */
@@ -142,6 +147,24 @@ int main(void) {
     assert(!param_decode(old22, &q, &seq)); /* schema 22 with the schema 23 float count */
     param_defaults(&p);
 
+    /* Schema 25 appends turn_boost; a schema 24 record (40 floats) still loads with the default and keeps
+     * everything it carried, remote_duty included. */
+    param_defaults(&p);
+    p.turn_boost = .25f; p.remote_duty = .4f; p.aim_base_m = .37f;
+    assert(param_encode(&p, 13, rec) && param_decode(rec, &q, &seq) && seq == 13);
+    assert(q.turn_boost == .25f && memcmp(&p, &q, sizeof p) == 0);   /* round trip */
+    uint8_t old24[APP_PARAM_RECORD_BYTES];
+    memcpy(old24, rec, sizeof old24);
+    put32(old24 + 4, 24); put32(old24 + 12, 40);
+    memset(old24 + 32 + 40 * 4, 0xff, 4);                           /* the float did not exist in schema 24 */
+    put32(old24 + 248, app_crc32(old24, 248));
+    assert(param_decode(old24, &q, &seq) && seq == 13);
+    assert(q.remote_duty == .4f && q.aim_base_m == .37f);
+    assert(q.turn_boost == APP_TURN_BOOST_DEFAULT);                 /* default, not the 0.25 that was written */
+    put32(old24 + 12, 41); put32(old24 + 248, app_crc32(old24, 248));
+    assert(!param_decode(old24, &q, &seq));                         /* schema 24 with the schema 25 float count */
+    param_defaults(&p);
+
     /* The V1.8 record still loads: geometry, calibration and wheel-speed tuning survive. */
     make_legacy(rec);
     assert(param_decode(rec, &q, &seq) && seq == 5);
@@ -159,6 +182,6 @@ int main(void) {
     assert(q.aim_base_m == p.aim_base_m && q.lat_accel_mps2 == p.lat_accel_mps2);
     put32(rec + 12, 54u); put32(rec + 248, app_crc32(rec, 248));
     assert(!param_decode(rec, &q, &seq)); /* wrong float count */
-    puts("PASS: counter/CRC, schema 23 round trip, schema 22 and 21 load, validation, schema 17 migration");
+    puts("PASS: counter/CRC, schema 25 round trip, schema 24-21 load, validation, schema 17 migration");
     return 0;
 }

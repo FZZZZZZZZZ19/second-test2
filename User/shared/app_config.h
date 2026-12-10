@@ -17,7 +17,7 @@
 /* Hard turns: the slow wheel stops and the fast wheel jumps to a high speed. */
 #define APP_TURN_KAPPA_LO 3.0f     /* below this curvature the turn rate is v*kappa (follow the arc) */
 #define APP_TURN_KAPPA_HI 8.0f     /* at and above it the turn rate uses the boosted turning speed */
-#define APP_TURN_BOOST_RATIO 0.6f  /* turning speed for the turn rate, as a share of max speed */
+#define APP_TURN_BOOST_DEFAULT 0.6f /* default of the "turn boost" parameter: turning speed for the turn rate, as a share of max speed */
 #define APP_TURN_OUTER_RATIO 1.5f  /* fast-wheel ceiling in a turn, as a multiple of max speed */
 #define APP_TURN_LPF_S 0.040f      /* low-pass on the turn command; 15 ms left medium-frequency wobble */
 /* Steering refinements around the pure-pursuit curvature. */
