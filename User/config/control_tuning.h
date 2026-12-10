@@ -45,5 +45,10 @@ static inline void control_param_defaults(AppParam *p) {
     /* Vision: main line-search centre column and the roundabout 3/4 minimum hold. */
     p->vision_center_px = (float)(APP_WIDTH / 2);
     p->roundabout_hold_ms = 1000.0f;
+    /* Carried so the record layout matches the image-transfer branch; unused here. */
+    p->img_period_s = APP_IMG_PERIOD_DEFAULT_S;
+    p->remote_duty = APP_REMOTE_DUTY_DEFAULT;
+    p->turn_boost = APP_TURN_BOOST_DEFAULT;
+    p->yaw_kd = APP_YAW_KD_DEFAULT;
 }
 #endif

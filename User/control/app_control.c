@@ -45,6 +45,7 @@ void app_control_init(void) {
     memset(&plan, 0, sizeof(plan));
     yaw_integral = 0;
     omega_lpf = 0;
+    yaw_control_reset();
     last_track_speed = 0;
     good_dist_m = 0;
     steer_rate_reset(&steer);
@@ -64,6 +65,7 @@ static void clear_outputs(void) {
     status.lost = false;
     yaw_integral = 0;
     omega_lpf = 0;
+    yaw_control_reset();
     kick_on = false;
     kick_frame = 0;
     steer_rate_reset(&steer);

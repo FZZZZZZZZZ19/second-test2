@@ -7,7 +7,14 @@
 #define APP_FLAG_SPEED_LPF_OFF (1u << 2)
 #define APP_FLAG_GYRO_LOOP (1u << 3)
 #define APP_FLAG_GYRO_INVERT (1u << 4)
-#define APP_FLAG_MASK (APP_FLAG_SPEED_LPF_OFF | APP_FLAG_GYRO_LOOP | APP_FLAG_GYRO_INVERT)
+/* The higher bits belong to the image-transfer build; this branch does not act on them but reads and
+ * writes them so a Flash record written by either build keeps loading. */
+#define APP_FLAG_IMG_TX (1u << 5)
+#define APP_FLAG_UART3_9600 (1u << 6)
+#define APP_FLAG_STATE_ONLY (1u << 7)
+#define APP_FLAG_S2_ONLY (1u << 8)
+#define APP_FLAG_MASK (APP_FLAG_SPEED_LPF_OFF | APP_FLAG_GYRO_LOOP | APP_FLAG_GYRO_INVERT | APP_FLAG_IMG_TX |\
+                       APP_FLAG_UART3_9600 | APP_FLAG_STATE_ONLY | APP_FLAG_S2_ONLY)
 
 /* All speed/distance values are SI units; gain outputs use duty 0..1. The order is the
  * Flash record order: append new fields at the end and bump PARAM_SCHEMA. */
@@ -22,7 +29,8 @@
     X(ground_h0) X(ground_h1) X(ground_h2) X(ground_h3)                                            \
     X(ground_h4) X(ground_h5) X(ground_h6) X(ground_h7)                                            \
     X(steer_kd_s) X(recenter_gain)                                                                 \
-    X(vision_center_px) X(roundabout_hold_ms)
+    X(vision_center_px) X(roundabout_hold_ms)                                                      \
+    X(img_period_s) X(remote_duty) X(turn_boost) X(yaw_kd)
 typedef struct {
 #define DECL_FIELD(n) float n;
     APP_FLOAT_FIELDS(DECL_FIELD)

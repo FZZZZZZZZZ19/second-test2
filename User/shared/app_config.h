@@ -17,7 +17,16 @@
 /* Hard turns: the slow wheel stops and the fast wheel jumps to a high speed. */
 #define APP_TURN_KAPPA_LO 3.0f     /* below this curvature the turn rate is v*kappa (follow the arc) */
 #define APP_TURN_KAPPA_HI 8.0f     /* at and above it the turn rate uses the boosted turning speed */
-#define APP_TURN_BOOST_RATIO 0.6f  /* turning speed for the turn rate, as a share of max speed */
+#define APP_TURN_BOOST_DEFAULT 0.6f /* default of the adjustable turn boost: turning speed as a share of max speed */
+#define APP_YAW_KD_DEFAULT 0.0f       /* yaw-loop derivative gain (lead on the rate error), off by default */
+#define APP_YAW_KD_MAX 2.0f
+#define APP_YAW_D_TAU_S 0.020f        /* low-pass on the error derivative */
+#define APP_YAW_D_MAX_RADPS2 200.0f   /* the derivative itself is clamped before the gain */
+#define APP_IMG_PERIOD_DEFAULT_S 4.0f /* carried for record compatibility; no picture transfer on this branch */
+#define APP_IMG_PERIOD_MIN_S 1.0f
+#define APP_IMG_PERIOD_MAX_S 60.0f
+#define APP_REMOTE_DUTY_DEFAULT .25f  /* carried for record compatibility; no remote mode on this branch */
+#define APP_REMOTE_DUTY_MIN .05f
 #define APP_TURN_OUTER_RATIO 1.5f  /* fast-wheel ceiling in a turn, as a multiple of max speed */
 #define APP_TURN_LPF_S 0.040f      /* low-pass on the turn command; 15 ms left medium-frequency wobble */
 /* Steering refinements around the pure-pursuit curvature. */

@@ -70,11 +70,17 @@ int main(void) {
     assert(!strcmp(menu_label(&m, 0), "drive") && !strcmp(menu_label(&m, 3), "camera calib") &&
            !strcmp(menu_label(&m, 4), "save to flash") && !strcmp(menu_label(&m, 5), "back"));
     pick(&m, "drive"); way(&m, 1);
-    assert(m.page == MENU_DRIVE && menu_count(&m) == 12 && !strcmp(menu_label(&m, 11), "back"));
+    assert(m.page == MENU_DRIVE && menu_count(&m) == 13 && !strcmp(menu_label(&m, 12), "back"));
     assert(!strcmp(menu_label(&m, 0), "aim base m") && !strcmp(menu_label(&m, 8), "brake duty") &&
-           !strcmp(menu_label(&m, 9), "steer Kd s") && !strcmp(menu_label(&m, 10), "recenter 0..1"));
+           !strcmp(menu_label(&m, 9), "steer Kd s") && !strcmp(menu_label(&m, 10), "recenter 0..1") &&
+           !strcmp(menu_label(&m, 11), "turn boost 0..1"));
     assert(edit_field(&m, &p, "steer Kd s", "0.05") && fabsf(p.steer_kd_s - .05f) < 1e-6f);
     assert(!edit_field(&m, &p, "steer Kd s", "0.9") && fabsf(p.steer_kd_s - .05f) < 1e-6f);
+    assert(p.turn_boost == APP_TURN_BOOST_DEFAULT);
+    assert(edit_field(&m, &p, "turn boost 0..1", "0.3") && fabsf(p.turn_boost - .3f) < 1e-6f);
+    assert(edit_field(&m, &p, "turn boost 0..1", "0") && p.turn_boost == 0);
+    assert(!edit_field(&m, &p, "turn boost 0..1", "1.5") && p.turn_boost == 0);
+    assert(edit_field(&m, &p, "turn boost 0..1", "0.6"));
     assert(edit_field(&m, &p, "recenter 0..1", "0.4") && fabsf(p.recenter_gain - .4f) < 1e-6f);
     assert(!edit_field(&m, &p, "recenter 0..1", "1.5") && fabsf(p.recenter_gain - .4f) < 1e-6f);
     p.steer_kd_s = APP_STEER_KD_DEFAULT_S;
@@ -125,7 +131,7 @@ int main(void) {
 
     /* control parameters (speed loop, tuning, yaw gains). */
     pick(&m, "control"); way(&m, 1);
-    assert(m.page == MENU_PARAMS && !strcmp(menu_title(&m), "control parameters") && menu_count(&m) == 10);
+    assert(m.page == MENU_PARAMS && !strcmp(menu_title(&m), "control parameters") && menu_count(&m) == 11);
     assert(edit_field(&m, &p, "speed Kp", "0.8") && fabsf(p.speed_kp - .8f) < 1e-6f);
     assert(edit_field(&m, &p, "duty limit 0..0.8", "0.5") && fabsf(p.duty_limit - .5f) < 1e-6f);
     assert(!edit_field(&m, &p, "duty limit 0..0.8", "0.9"));
@@ -133,6 +139,8 @@ int main(void) {
     assert(!edit_field(&m, &p, "tune time s", "0.1") && !edit_field(&m, &p, "tune time s", "99"));
     assert(edit_field(&m, &p, "tune time s", "15") && p.tune_duration_s == 15);
     assert(!edit_field(&m, &p, "yaw Kp", "25") && edit_field(&m, &p, "yaw Kp", "8") && p.yaw_kp == 8);
+    assert(p.yaw_kd == 0 && edit_field(&m, &p, "yaw Kd", "0.5") && fabsf(p.yaw_kd - .5f) < 1e-6f);
+    assert(!edit_field(&m, &p, "yaw Kd", "3") && edit_field(&m, &p, "yaw Kd", "0"));
     assert(edit_field(&m, &p, "yaw Ki", "1"));
     p.yaw_kp = APP_YAW_KP_DEFAULT;
     assert(param_valid(&p));

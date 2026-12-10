@@ -367,6 +367,24 @@ int main(void) {
     assert(fabsf(output.omega_command_radps) > fabsf(output.omega_target_radps));
     ticks(APP_GYRO_TIMEOUT_MS / 5 + 4);                                 /* the gyro goes stale */
     assert(output.mode == RUN_FAULT && output.reason == STOP_GYRO);
+    /* yaw Kd: lead when the target moves, brake when it drops, nothing at steady state. */
+    {
+        AppParam q;
+        param_defaults(&q);
+        q.yaw_kp = 0; q.yaw_ki = 0; q.yaw_kd = .5f;
+        float integr = 0, command;
+        yaw_control_reset();
+        assert(yaw_control_step(&integr, &q, 4, 0, .005f, false, &command) && fabsf(command - 4) < 1e-5f);
+        assert(yaw_control_step(&integr, &q, 4, 0, .005f, false, &command) && fabsf(command - 4) < 1e-5f);
+        assert(yaw_control_step(&integr, &q, 0, 4, .005f, false, &command) && command < -1);
+        for (int i = 0; i < 300; i++)
+            (void)yaw_control_step(&integr, &q, 0, 4, .005f, false, &command);
+        assert(fabsf(command) < .1f);
+        yaw_control_reset();
+        assert(yaw_control_step(&integr, &q, 4, 4, .005f, false, &command) && fabsf(command - 4) < 1e-5f);
+        q.yaw_kd = APP_YAW_KD_MAX + .1f;
+        assert(!yaw_control_step(&integr, &q, 1, 0, .005f, false, &command));
+    }
     puts("PASS: run state machine: start, curvature to wheels, lost-line fade, vision timeout and retry, faults, tune, speed test, reverse brake, yaw loop");
     return 0;
 }
