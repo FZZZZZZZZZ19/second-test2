@@ -5,20 +5,47 @@
 #include <string.h>
 
 static uint8_t pixels[APP_HEIGHT][APP_WIDTH + 4];
-static uint8_t wire[4 * IMG_TX_FRAME];
+static uint8_t wire[4 * IMG_TX_CHUNK_MAX * IMG_TX_CHUNKS];
 static unsigned wire_len;
 static unsigned budget; /* how many bytes the fake port accepts before it reports "not ready" */
 static bool ready(void) { return budget > 0; }
 static void put(uint8_t b) { assert(budget > 0 && wire_len < sizeof wire); budget--; wire[wire_len++] = b; }
-static uint32_t rd32(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
+static unsigned rd16(const uint8_t *p) { return (unsigned)p[0] | ((unsigned)p[1] << 8); }
+
+/* Walk the wire and check every chunk; reassemble the payload into `out`. */
+static void check_chunks(const uint8_t *b, unsigned len, uint8_t *out, unsigned *out_len, unsigned seq) {
+    unsigned pos = 0, expect_idx = 0, total = 0;
+    while (pos < len) {
+        assert(len - pos >= IMG_TX_HDR);
+        const uint8_t *c = b + pos;
+        assert(c[0] == 0xAA && c[1] == 0x55 && c[2] == 0x49 && c[3] == 0x4D);
+        assert(c[4] == IMG_TX_FORMAT_GRAY4);
+        assert(rd16(c + 5) == IMG_TX_W && rd16(c + 7) == IMG_TX_H);
+        assert(rd16(c + 9) == seq);
+        assert(c[11] == expect_idx && c[12] == IMG_TX_CHUNKS);
+        unsigned n = c[13];
+        assert(n > 0 && n <= IMG_TX_CHUNK);
+        unsigned chunk_len = IMG_TX_HDR + n + 2;
+        assert(len - pos >= chunk_len);
+        assert(rd16(c + IMG_TX_HDR + n) == app_crc16_ccitt(c + 4, IMG_TX_HDR - 4 + n));
+        memcpy(out + expect_idx * IMG_TX_CHUNK, c + IMG_TX_HDR, n);
+        total += n;
+        expect_idx++;
+        pos += chunk_len;
+    }
+    assert(pos == len && expect_idx == IMG_TX_CHUNKS && total == IMG_TX_PAYLOAD);
+    *out_len = total;
+}
 
 int main(void) {
     static ImageTx t;
+    static uint8_t payload[IMG_TX_PAYLOAD];
     image_tx_init(&t);
     for (unsigned y = 0; y < APP_HEIGHT; y++)
         for (unsigned x = 0; x < APP_WIDTH; x++)
             pixels[y][x] = (uint8_t)x;               /* gray ramp across the columns */
-    assert(IMG_TX_FRAME == 13 + IMG_TX_W * IMG_TX_H / 2 + 4);
+    assert(IMG_TX_CHUNKS == (IMG_TX_PAYLOAD + IMG_TX_CHUNK - 1) / IMG_TX_CHUNK);
+    assert(IMG_TX_CHUNK_MAX == IMG_TX_HDR + IMG_TX_CHUNK + 2);
 
     /* Due immediately the first time, then once the period has passed. */
     assert(image_tx_due(&t, 1000, 3.0f) && !image_tx_due(&t, 1000, 0) && !image_tx_due(&t, 1000, -1));
@@ -35,36 +62,40 @@ int main(void) {
     budget = 0;
     assert(image_tx_pump(&t, ready, put, 16) == 0);
     while (image_tx_busy(&t)) { budget = 7; image_tx_pump(&t, ready, put, 16); }
-    assert(wire_len == IMG_TX_FRAME);
 
-    /* Frame layout. */
-    assert(wire[0] == 0xAA && wire[1] == 0x55 && wire[2] == 0x49 && wire[3] == 0x4D);
-    assert(wire[4] == IMG_TX_FORMAT_GRAY4 &&
-           (unsigned)(wire[5] | (wire[6] << 8)) == IMG_TX_W &&
-           (unsigned)(wire[7] | (wire[8] << 8)) == IMG_TX_H);
-    assert(wire[9] == 1 && wire[10] == 0);                                  /* seq 1 */
-    assert((unsigned)(wire[11] | (wire[12] << 8)) == IMG_TX_PAYLOAD);
-    assert(rd32(wire + IMG_TX_FRAME - 4) == app_crc32(wire, IMG_TX_FRAME - 4));
+    /* Every chunk is self-contained: magic, geometry, sequence, index and its own CRC16. */
+    unsigned got = 0;
+    check_chunks(wire, wire_len, payload, &got, 1);
+
     /* Ramp: output pixel x is the 2x2 mean of source columns 2x..2x+1, then the top 4 bit. */
-    const uint8_t *row0 = wire + IMG_TX_HEADER;
     for (unsigned x = 0; x < IMG_TX_W; x++) {
         unsigned sum = 0;
         for (unsigned dy = 0; dy < 2; dy++)
             for (unsigned dx = 0; dx < 2; dx++)
                 sum += pixels[dy][2 * x + dx];
         unsigned want = sum >> 6;
-        unsigned got = (x & 1) ? (row0[x / 2] & 15) : (row0[x / 2] >> 4);
-        assert(got == want);
+        unsigned byte = payload[x / 2];
+        unsigned value = (x & 1) ? (byte & 15) : (byte >> 4);
+        assert(value == want);
     }
 
     /* The picture is copied: changing the source afterwards does not change what was queued. */
     memset(pixels, 255, sizeof pixels);
     assert(image_tx_begin(&t, &pixels[0][0], APP_WIDTH, APP_HEIGHT, sizeof pixels[0], 4000));
-    assert(t.buf[IMG_TX_HEADER] == 0xFF && t.buf[9] == 2);                   /* white, seq 2 */
+    assert(t.image[0] == 0xFF);
     memset(pixels, 0, sizeof pixels);
-    assert(t.buf[IMG_TX_HEADER] == 0xFF);
+    assert(t.image[0] == 0xFF);
     wire_len = 0;
     while (image_tx_busy(&t)) { budget = 64; image_tx_pump(&t, ready, put, 64); }
+    check_chunks(wire, wire_len, payload, &got, 2);
+
+    /* A chunk that loses a byte only fails its own CRC; the neighbouring chunks still verify. */
+    wire[IMG_TX_HDR + 5] ^= 0x5A;
+    assert(rd16(wire + IMG_TX_HDR + wire[13]) != app_crc16_ccitt(wire + 4, IMG_TX_HDR - 4 + wire[13]));
+    unsigned first_len = IMG_TX_HDR + wire[13] + 2;
+    const uint8_t *next = wire + first_len;
+    assert(next[0] == 0xAA && next[1] == 0x55 && next[2] == 0x49 && next[3] == 0x4D);
+    assert(rd16(next + IMG_TX_HDR + next[13]) == app_crc16_ccitt(next + 4, IMG_TX_HDR - 4 + next[13]));
 
     /* Period: due again only after it has passed; rearm makes the next one due at once. */
     assert(!image_tx_due(&t, 4000 + 2999, 3.0f) && image_tx_due(&t, 4000 + 3000, 3.0f));
@@ -74,12 +105,13 @@ int main(void) {
     assert(image_tx_begin(&t, &pixels[0][0], APP_WIDTH, APP_HEIGHT, sizeof pixels[0], 5000));
     image_tx_rearm(&t);                                                      /* busy: a rearm must not disturb it */
     assert(image_tx_busy(&t) && !image_tx_due(&t, 5001, 3.0f));
-    while (image_tx_busy(&t)) { budget = 64; image_tx_pump(&t, ready, put, 64); }
+    image_tx_abort(&t);                                                      /* abandoning is safe */
+    assert(!image_tx_busy(&t) && image_tx_due(&t, 5101, 0.1f));
 
     /* Refusals. */
     assert(!image_tx_begin(&t, NULL, APP_WIDTH, APP_HEIGHT, APP_WIDTH, 0));
     assert(!image_tx_begin(&t, &pixels[0][0], APP_WIDTH - 2, APP_HEIGHT, APP_WIDTH, 0));
     assert(!image_tx_begin(&t, &pixels[0][0], APP_WIDTH, APP_HEIGHT, APP_WIDTH - 1, 0));
-    puts("PASS: Bluetooth picture frame layout, CRC, copy-on-begin, non-blocking pump, period and rearm");
+    puts("PASS: chunked picture: 24 self-checking chunks, reassembly, per-chunk CRC, copy-on-begin, pump, period");
     return 0;
 }

@@ -32,18 +32,31 @@ bool image_tx_due(const ImageTx *t, uint32_t now_ms, float period_s) {
     return !t->started || (uint32_t)(now_ms - t->started_ms) >= (uint32_t)(period_s * 1000.0f + .5f);
 }
 
-bool image_tx_begin(ImageTx *t, const uint8_t *pixels, unsigned w, unsigned h, unsigned stride, uint32_t now_ms) {
-    if (t->busy || !pixels || w != APP_WIDTH || h != APP_HEIGHT || stride < w)
-        return false;
-    uint8_t *b = t->buf;
+/* Build chunk `t->index` from the payload already in t->image. */
+static void build_chunk(ImageTx *t) {
+    uint8_t *b = t->chunk;
+    unsigned off = (unsigned)t->index * IMG_TX_CHUNK;
+    unsigned left = IMG_TX_PAYLOAD - off;
+    unsigned len = left < IMG_TX_CHUNK ? left : IMG_TX_CHUNK;
     b[0] = 0xAA; b[1] = 0x55; b[2] = 0x49; b[3] = 0x4D;
     b[4] = IMG_TX_FORMAT_GRAY4;
     put16(b + 5, IMG_TX_W);
     put16(b + 7, IMG_TX_H);
-    t->seq++;
     put16(b + 9, t->seq);
-    put16(b + 11, IMG_TX_PAYLOAD);
-    uint8_t *out = b + IMG_TX_HEADER;
+    b[11] = t->index;
+    b[12] = t->chunks;
+    b[13] = (uint8_t)len;
+    memcpy(b + IMG_TX_HDR, t->image + off, len);
+    uint16_t crc = app_crc16_ccitt(b + 4, IMG_TX_HDR - 4u + len);
+    put16(b + IMG_TX_HDR + len, crc);
+    t->chunk_len = (uint16_t)(IMG_TX_HDR + len + 2u);
+    t->pos = 0;
+}
+
+bool image_tx_begin(ImageTx *t, const uint8_t *pixels, unsigned w, unsigned h, unsigned stride, uint32_t now_ms) {
+    if (t->busy || !pixels || w != APP_WIDTH || h != APP_HEIGHT || stride < w)
+        return false;
+    uint8_t *out = t->image;
     for (unsigned y = 0; y < IMG_TX_H; y++) {
         const uint8_t *rows = pixels + (2 * y) * stride;
         for (unsigned x = 0; x < IMG_TX_W; x += 2) {
@@ -58,24 +71,27 @@ bool image_tx_begin(ImageTx *t, const uint8_t *pixels, unsigned w, unsigned h, u
             *out++ = (uint8_t)((n[0] << 4) | n[1]);
         }
     }
-    uint32_t crc = app_crc32(b, IMG_TX_HEADER + IMG_TX_PAYLOAD);
-    for (unsigned i = 0; i < 4; i++)
-        out[i] = (uint8_t)(crc >> (8 * i));
-    t->pos = 0;
-    t->len = IMG_TX_FRAME;
+    t->seq++;
+    t->index = 0;
+    t->chunks = (uint8_t)IMG_TX_CHUNKS;
     t->started_ms = now_ms;
     t->started = true;
     t->busy = true;
+    build_chunk(t);
     return true;
 }
 
 unsigned image_tx_pump(ImageTx *t, bool (*ready)(void), void (*put)(uint8_t), unsigned max_bytes) {
     unsigned n = 0;
     while (t->busy && n < max_bytes && ready()) {
-        put(t->buf[t->pos++]);
+        put(t->chunk[t->pos++]);
         n++;
-        if (t->pos >= t->len)
-            t->busy = false;
+        if (t->pos >= t->chunk_len) {
+            if (++t->index >= t->chunks)
+                t->busy = false;
+            else
+                build_chunk(t);
+        }
     }
     return n;
 }

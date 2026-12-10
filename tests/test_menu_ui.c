@@ -90,10 +90,12 @@ static unsigned vofa_count(void) {
         if (!uart_log[i] && !uart_log[i+1] && uart_log[i+2] == 0x80 && uart_log[i+3] == 0x7f) n++;
     return n;
 }
+/* 每张图由 IMG_TX_CHUNKS 个块组成；数块的 idx==0 就是张数。 */
 static unsigned image_count(void) {
     unsigned n = 0;
-    for (size_t i = 0; i + 3 < uart_n; i++)
-        if (uart_log[i] == 0xAA && uart_log[i+1] == 0x55 && uart_log[i+2] == 0x49 && uart_log[i+3] == 0x4D) n++;
+    for (size_t i = 0; i + 11 < uart_n; i++)
+        if (uart_log[i] == 0xAA && uart_log[i+1] == 0x55 && uart_log[i+2] == 0x49 &&
+            uart_log[i+3] == 0x4D && uart_log[i+11] == 0) n++;
     return n;
 }
 void pit_disable(int timer) { assert(timer==6); }
@@ -149,13 +151,13 @@ int main(void) {
     assert(image_count() == images_before);                      /* toggle off: no pictures */
     g_app_param.flags |= APP_FLAG_IMG_TX;
     debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
-    for(unsigned i=0;i<200;i++) poll(1);                         /* 200 polls x 16 bytes covers one frame */
+    for(unsigned i=0;i<260;i++) poll(1);                         /* 260 polls x 16 bytes covers one chunked frame */
     assert(image_count()==images_before+1);
     unsigned vofa_before=vofa_count(); for(int k=0;k<3;k++) poll(60);
     assert(vofa_count()==vofa_before);                           /* 9600: VOFA is muted while img tx is on */
     poll((unsigned)(g_app_param.img_period_s*1000.0f)+50);       /* wait out the period */
     debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
-    for(unsigned i=0;i<200;i++) poll(1);
+    for(unsigned i=0;i<260;i++) poll(1);
     assert(image_count()==images_before+2);
     g_app_param.flags &= ~APP_FLAG_IMG_TX;
     poll((unsigned)(g_app_param.img_period_s*1000.0f)+150); debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
