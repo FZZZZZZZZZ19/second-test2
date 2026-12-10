@@ -10,7 +10,7 @@ static uint32_t pipeline_session;
 static VisionOutput observation; /* static: the 2 KiB stack has no room for a path */
 static uint8_t last_element;
 static uint8_t sent_state = 0xff, sent_flag = 0xff; /* 上次回传过的状态机数值，变了才发 */
-static uint32_t sent_state_ms;                      /* 上次发送时间，用于限流 */     /* vision element of the previous frame, for the roundabout-exit kick */
+static uint32_t sent_state_ms;                      /* 上次发送时间，用于限流 */
 bool app_boot_init(void) {
     board_clock_init();
     {
@@ -32,6 +32,7 @@ bool app_boot_init(void) {
     app_control_camera_ready(ok);
     (void)camera_frame_set_running(false);
     app_gyro_init();
+    debug_view_uart_message("FW " APP_VERSION);   /* 终端里能看到车上固件版本 */
     return ok;
 }
 void app_main_poll(void) {
