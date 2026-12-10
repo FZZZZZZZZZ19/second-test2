@@ -123,7 +123,7 @@ int main(void) {
     s.mode=RUN_TUNE_RUNNING; s.speed_plan_mps=1.0f; poll(100);
     assert_text_row(0,"run 1.000m/s",false);
     unsigned run_packets=vofa_count(); for(int k=0;k<3;k++) poll(60);
-    assert(vofa_count()>run_packets); /* a run streams VOFA too */
+    assert(vofa_count()==run_packets); /* 跑车时不再发 VOFA：链路留给状态回传 */
     mt9v03x_image[0][0]=11; mt9v03x_image[119][187]=59;
     mt9v03x_image[0][29]=255; mt9v03x_image[0][30]=17;
     mt9v03x_image[0][157]=23; mt9v03x_image[0][158]=255;
@@ -164,8 +164,8 @@ int main(void) {
     poll((unsigned)(g_app_param.img_period_s*1000.0f)+150); debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
     for(unsigned i=0;i<20;i++) poll(1);
     assert(image_count()==images_before+2);                      /* toggle off: no more pictures */
-    unsigned vofa_off=vofa_count(); for(int k=0;k<3;k++) poll(60); /* queue, then send the next pass */
-    assert(vofa_count()>vofa_off); /* VOFA returns */
+    unsigned vofa_off=vofa_count(); for(int k=0;k<3;k++) poll(60);
+    assert(vofa_count()==vofa_off); /* 跑车时不再发 VOFA：只有 control→vofa 测试模式才发 */
     unsigned restarts=resumes; camera_frame_release(f.frame_id);
     assert(capture && resumes==restarts); /* no per-frame DMA reset */
     back(); assert(!capture && (requests&REQ_HALT));

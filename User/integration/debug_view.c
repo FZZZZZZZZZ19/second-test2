@@ -366,8 +366,8 @@ void debug_view_poll(const ControlSnapshot *s) {
             board_uart3_put(vofa_buf[vofa_pos++]);
     /* The link is fixed at 9600 (~960 B/s): mute VOFA whenever img tx is on so pictures get it all. */
     bool img_tx_on = (g_app_param.flags & APP_FLAG_IMG_TX) != 0;
-    bool stream = (vofa_enabled || (tune_active && s->mode == RUN_TUNE_RUNNING)) &&
-                  !image_tx_busy(&img_tx) && !img_tx_on;
+    /* VOFA 只在 control→vofa 测试模式里发；正常跑车时链路留给状态回传。 */
+    bool stream = vofa_enabled && !image_tx_busy(&img_tx) && !img_tx_on;
     vofa_streaming = stream;   /* 给状态回传判断用：VOFA 在发时不要插文本 */
     if (stream && vofa_pos >= vofa_len && now - last_vofa >= APP_VOFA_PERIOD_MS) {
         last_vofa = now;
