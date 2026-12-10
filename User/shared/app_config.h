@@ -1,6 +1,6 @@
 #ifndef APP_CONFIG_H
 #define APP_CONFIG_H
-#define APP_VERSION "2.4.2"
+#define APP_VERSION "2.4.3"
 /* Gyro (optional yaw-rate inner loop, off by default). */
 #define APP_GYRO_PERIOD_MS 5u
 #define APP_GYRO_TIMEOUT_MS 50u
@@ -35,7 +35,7 @@
 #define APP_VOFA_PERIOD_MS 50u   /* one 20-byte JustFloat packet every 50 ms at the fixed 9600 link */
 /* Teleop: a command older than this stops the wheels. */
 #define APP_REMOTE_TIMEOUT_MS 800u
-#define APP_IMG_CHUNK_GAP_MS 6u    /* 每块之间空这么久：模块缓冲来不及排空就会丢字节 */
+#define APP_IMG_CHUNK_GAP_MS 30u   /* 每块之间空这么久：宁可慢，也要让模块把缓冲排空，不丢字节 */
 #define APP_STATE_MSG_MIN_MS 1000u  /* 状态回传最小间隔：flag 抖动时不刷屏 */
 #define APP_REMOTE_DUTY_MIN .05f
 #define APP_REMOTE_DUTY_DEFAULT .25f
