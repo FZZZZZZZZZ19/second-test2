@@ -338,6 +338,12 @@ void debug_view_poll(const ControlSnapshot *s) {
      * speed shows whether jitter comes from the command (targets) or from the wheel loop (measured). */
     /* UART3 is shared by the picture and VOFA. Both are fed a few bytes per pass and never wait: at 9600 a
      * blocking 20-byte write would cost ~20 ms of the main loop. A picture has priority; VOFA resumes after it. */
+    {
+        uint16_t rseq = 0;
+        uint8_t ridx = 0;
+        if (board_uart3_take_retry(&rseq, &ridx))
+            (void)image_tx_resend(&img_tx, rseq, ridx);
+    }
     if (image_tx_busy(&img_tx))
         (void)image_tx_pump(&img_tx, board_uart3_tx_ready, board_uart3_put, 16, now);
     else if (msg_count) {

@@ -135,6 +135,10 @@ void board_uart3_own_rx(void) {
     uart_rx_interrupt(UART_3, 0);   /* zf 的调试 FIFO 不再抢数据 */
 }
 
+static volatile uint16_t retry_seq;
+static volatile uint8_t retry_index;
+static volatile bool retry_pending;
+
 static int hex_digit(char c) {
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'A' && c <= 'F') return c - 'A' + 10;
@@ -153,6 +157,21 @@ void board_uart3_rx_poll(void) {
                     int hi = hex_digit(cmd_line[2]), lo = hex_digit(cmd_line[3]);
                     if (hi >= 0 && lo >= 0 && ((hi << 4) | lo) == ((uint8_t)cmd_line[1] ^ 0x5A))
                         ok = cmd_line[1];
+                } else if (cmd_line[0] == 'R' && cmd_len >= 7) {
+                    /* R + 4 位十六进制 seq + 2 位十六进制块号：App 要求重发这一块 */
+                    uint16_t s = 0;
+                    int bad = 0;
+                    for (unsigned i = 1; i <= 4; i++) {
+                        int d = hex_digit(cmd_line[i]);
+                        if (d < 0) { bad = 1; break; }
+                        s = (uint16_t)((s << 4) | (uint16_t)d);
+                    }
+                    int hi = hex_digit(cmd_line[5]), lo = hex_digit(cmd_line[6]);
+                    if (!bad && hi >= 0 && lo >= 0) {
+                        retry_seq = s;
+                        retry_index = (uint8_t)((hi << 4) | lo);
+                        retry_pending = true;
+                    }
                 } else if (cmd_len == 1) {
                     ok = cmd_line[0];
                 }
@@ -166,6 +185,17 @@ void board_uart3_rx_poll(void) {
             cmd_line[cmd_len++] = c;
         }
     }
+}
+
+bool board_uart3_take_retry(uint16_t *seq, uint8_t *index) {
+    if (!retry_pending)
+        return false;
+    BoardIrqToken t = board_irq_save();
+    retry_pending = false;
+    if (seq) *seq = retry_seq;
+    if (index) *index = retry_index;
+    board_irq_restore(t);
+    return true;
 }
 
 char board_uart3_last_command(uint32_t *age_ms) {

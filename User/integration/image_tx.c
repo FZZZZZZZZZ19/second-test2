@@ -74,10 +74,22 @@ bool image_tx_begin(ImageTx *t, const uint8_t *pixels, unsigned w, unsigned h, u
     t->seq++;
     t->index = 0;
     t->chunks = (uint8_t)IMG_TX_CHUNKS;
+    t->resend_only = false;
     t->started_ms = now_ms;
     t->started = true;
     t->busy = true;
     build_chunk(t);
+    return true;
+}
+
+bool image_tx_resend(ImageTx *t, uint16_t seq, uint8_t index) {
+    if (t->busy || t->seq != seq || index >= t->chunks)
+        return false;
+    t->index = index;
+    build_chunk(t);
+    t->gap_until_ms = 0;
+    t->busy = true;
+    t->resend_only = true;
     return true;
 }
 
@@ -90,7 +102,10 @@ unsigned image_tx_pump(ImageTx *t, bool (*ready)(void), void (*put)(uint8_t), un
         put(t->chunk[t->pos++]);
         n++;
         if (t->pos >= t->chunk_len) {
-            if (++t->index >= t->chunks)
+            if (t->resend_only) {
+                t->resend_only = false;
+                t->busy = false;
+            } else if (++t->index >= t->chunks)
                 t->busy = false;
             else {
                 build_chunk(t);

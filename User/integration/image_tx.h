@@ -34,6 +34,7 @@ typedef struct {
     uint8_t index, chunks;
     uint32_t started_ms, gap_until_ms;
     bool busy, started; /* started: a picture has been sent since the last rearm */
+    bool resend_only;   /* 这次只是补发一块，发完就停 */
 } ImageTx;
 
 void image_tx_init(ImageTx *t);
@@ -44,6 +45,8 @@ bool image_tx_busy(const ImageTx *t);
 void image_tx_abort(ImageTx *t);
 /* True when no picture is in flight and `period_s` has passed since the last one started. */
 bool image_tx_due(const ImageTx *t, uint32_t now_ms, float period_s);
+/* 重发某一帧的第 idx 块（App 报告缺块时用）；帧号和块号对不上就返回 false。 */
+bool image_tx_resend(ImageTx *t, uint16_t seq, uint8_t index);
 /* Pack one frame (APP_WIDTH x APP_HEIGHT, 8 bit gray, row pitch `stride`) and prepare chunk 0. The pixels
  * are copied here, so the caller may release the frame at once. False if busy or the frame does not fit. */
 bool image_tx_begin(ImageTx *t, const uint8_t *pixels, unsigned w, unsigned h, unsigned stride, uint32_t now_ms);

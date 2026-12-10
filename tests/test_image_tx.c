@@ -114,6 +114,26 @@ int main(void) {
     assert(!image_tx_begin(&t, NULL, APP_WIDTH, APP_HEIGHT, APP_WIDTH, 0));
     assert(!image_tx_begin(&t, &pixels[0][0], APP_WIDTH - 2, APP_HEIGHT, APP_WIDTH, 0));
     assert(!image_tx_begin(&t, &pixels[0][0], APP_WIDTH, APP_HEIGHT, APP_WIDTH - 1, 0));
+    /* 重发：缺块请求只能命中当前这一帧，且不会打断正在发的图 */
+    {
+        static ImageTx r;
+        image_tx_init(&r);
+        uint32_t t0 = 500;
+        assert(image_tx_begin(&r, &pixels[0][0], APP_WIDTH, APP_HEIGHT, sizeof pixels[0], t0));
+        wire_len = 0;
+        budget = 1u << 20;
+        while (image_tx_busy(&r)) { image_tx_pump(&r, ready, put, IMG_TX_CHUNK_MAX, t0); t0 += APP_IMG_CHUNK_GAP_MS; }
+        unsigned full = wire_len;
+        wire_len = 0;
+        assert(image_tx_resend(&r, r.seq, 7));                 /* 帧号对得上：重发第 7 块 */
+        while (image_tx_busy(&r)) { image_tx_pump(&r, ready, put, IMG_TX_CHUNK_MAX, t0); t0 += APP_IMG_CHUNK_GAP_MS; }
+        assert(wire_len == IMG_TX_CHUNK_MAX && wire[11] == 7);
+        assert(rd16(wire + IMG_TX_HDR + wire[13]) == app_crc16_ccitt(wire + 4, IMG_TX_HDR - 4 + wire[13]));
+        assert(!image_tx_resend(&r, (uint16_t)(r.seq + 3), 1)); /* 老帧不能重发 */
+        assert(!image_tx_resend(&r, r.seq, IMG_TX_CHUNKS));     /* 块号越界 */
+        assert(full > wire_len);
+    }
+
     /* 每块之间留空隙：块刚发完时立即再泵应当被拒绝，过了空隙才继续。 */
     {
         static ImageTx g;

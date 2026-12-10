@@ -29,6 +29,8 @@ void board_uart3_own_rx(void);   /* 关闭逐飞的 RX 中断，收到的字节�
 void board_uart3_rx_poll(void);
 /* 最近一条命令（F/B/L/R/S/P）与它的年龄；没收到过命令时返回 0。 */
 char board_uart3_last_command(uint32_t *age_ms);
+/* 取走一条重传请求（App 说“缺第 idx 块”）；有请求返回 true。 */
+bool board_uart3_take_retry(uint16_t *seq, uint8_t *index);
 /* 用 AT 指令把 HC-06 从 9600 切到 115200；成功返回 true，reply 带回模块的原始应答（给屏幕显示）。 */
 bool board_uart3_to_115200(char *reply, unsigned size);
 void board_uart3_put(uint8_t byte);
