@@ -13,7 +13,7 @@ enum { TUNE_PREVIEW_PERIOD_MS = 100 };
 static MenuModel menu;
 static MenuPage drawn_page;
 static uint32_t last_screen, last_image, last_vofa;
-static bool vofa_enabled, tune_active;
+static bool vofa_enabled, tune_active, vofa_streaming;
 static ImageTx img_tx; /* Bluetooth picture in flight; 2.8 KB */
 static uint8_t vofa_buf[20];   /* one VOFA packet queued for the non-blocking sender */
 static uint8_t vofa_len, vofa_pos;
@@ -69,6 +69,10 @@ static void stop_all(const ControlSnapshot *s) {
     (void)camera_frame_set_running(false);
     note("motor+camera stopped");
 }
+bool debug_view_binary_stream(void) {
+    return vofa_streaming;
+}
+
 void debug_view_init(void) {
     menu_init(&menu);
     image_tx_init(&img_tx);
@@ -364,6 +368,7 @@ void debug_view_poll(const ControlSnapshot *s) {
     bool img_tx_on = (g_app_param.flags & APP_FLAG_IMG_TX) != 0;
     bool stream = (vofa_enabled || (tune_active && s->mode == RUN_TUNE_RUNNING)) &&
                   !image_tx_busy(&img_tx) && !img_tx_on;
+    vofa_streaming = stream;   /* 给状态回传判断用：VOFA 在发时不要插文本 */
     if (stream && vofa_pos >= vofa_len && now - last_vofa >= APP_VOFA_PERIOD_MS) {
         last_vofa = now;
         vofa_pack(s, vofa_buf);

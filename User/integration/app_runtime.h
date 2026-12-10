@@ -34,6 +34,8 @@ void camera_frame_release(uint32_t frame_id);
 void debug_view_init(void);
 void debug_view_note(const char *text);
 void debug_view_uart_message(const char *text);   /* 串口发一行事件文本（如状态机变化） */
+/* VOFA 正在往 UART3 写二进制包：这时候再混 ASCII 文本就会互相破坏。 */
+bool debug_view_binary_stream(void);
 void debug_view_poll(const ControlSnapshot *s);
 void debug_view_frame(const FrameView *f, const ControlSnapshot *s, const VisionPoint preview[3],
                       VisionElementDebug element_debug);

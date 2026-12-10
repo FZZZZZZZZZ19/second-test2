@@ -55,7 +55,8 @@ void app_main_poll(void) {
             sent_state = sent_flag = 0xff;
         }
         /* 状态机数值只在变化时回传一行 ASCII；图传开着时链路全给图片，状态一律不发。 */
-        if (observation.element_debug.available && !(g_app_param.flags & APP_FLAG_IMG_TX)) {
+        if (observation.element_debug.available && !(g_app_param.flags & APP_FLAG_IMG_TX) &&
+            !debug_view_binary_stream()) {
             uint8_t st = observation.element_debug.state, fl = observation.element_debug.flag;
             if ((st != sent_state || fl != sent_flag) &&
                 (uint32_t)(board_time_ms() - sent_state_ms) >= APP_STATE_MSG_MIN_MS) {
