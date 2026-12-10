@@ -57,12 +57,18 @@ void app_main_poll(void) {
         if (observation.element_debug.available && !(g_app_param.flags & APP_FLAG_IMG_TX) &&
             !debug_view_binary_stream()) {
             uint8_t st = observation.element_debug.state, fl = observation.element_debug.flag;
-            if (st != sent_state || fl != sent_flag) {   /* 只在变化时发 */
+            /* 只发 state 时忽略 flag：flag 常常每帧来回跳，会把链路刷满 */
+            bool state_only = (g_app_param.flags & APP_FLAG_STATE_ONLY) != 0;
+            uint8_t cmp_flag = state_only ? 0xFF : fl;
+            if (st != sent_state || cmp_flag != sent_flag) {   /* 变了才发 */
                 char msg[20];
-                snprintf(msg, sizeof msg, "S%u F%u", (unsigned)st, (unsigned)fl);
+                if (state_only)
+                    snprintf(msg, sizeof msg, "S%u", (unsigned)st);
+                else
+                    snprintf(msg, sizeof msg, "S%u F%u", (unsigned)st, (unsigned)fl);
                 debug_view_uart_message(msg);
                 sent_state = st;
-                sent_flag = fl;
+                sent_flag = cmp_flag;
             }
         }
         MotionRequest request = {.frame_id = frame.frame_id, .capture_ms = frame.capture_ms,
