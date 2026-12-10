@@ -8,6 +8,10 @@
 #define APP_YAW_KP_DEFAULT .20f
 #define APP_YAW_KI_DEFAULT .50f
 #define APP_YAW_GAIN_MAX 20.0f
+#define APP_YAW_KD_DEFAULT 0.0f       /* yaw-loop derivative gain (lead on the rate error), off by default */
+#define APP_YAW_KD_MAX 2.0f
+#define APP_YAW_D_TAU_S 0.020f        /* low-pass on the error derivative */
+#define APP_YAW_D_MAX_RADPS2 200.0f   /* the derivative itself is clamped before the gain */
 #define APP_YAW_CORR_MAX_RADPS 6.0f   /* yaw loop correction on top of the target, +-rad/s */
 #define APP_YAW_INTEGRAL_MAX_RADPS 2.0f /* yaw loop integral limit, +-rad/s */
 /* Speed and steering limits that are not worth a menu entry. */

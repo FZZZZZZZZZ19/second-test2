@@ -110,6 +110,10 @@ int main(void) {
     param_defaults(&q); q.turn_boost = 1; assert(param_valid(&q));
     param_defaults(&q); q.turn_boost = 1.1f; assert(!param_valid(&q));
     param_defaults(&q); q.turn_boost = -.1f; assert(!param_valid(&q));
+    param_defaults(&q); assert(q.yaw_kd == APP_YAW_KD_DEFAULT);
+    param_defaults(&q); q.yaw_kd = APP_YAW_KD_MAX; assert(param_valid(&q));
+    param_defaults(&q); q.yaw_kd = APP_YAW_KD_MAX + .1f; assert(!param_valid(&q));
+    param_defaults(&q); q.yaw_kd = -.1f; assert(!param_valid(&q));
 
     /* Schema 22 appends vision_center_px and roundabout_hold_ms; a schema 21 record (36 floats)
      * still loads and takes the defaults for them, keeping everything it carried. */
@@ -165,6 +169,22 @@ int main(void) {
     assert(!param_decode(old24, &q, &seq));                         /* schema 24 with the schema 25 float count */
     param_defaults(&p);
 
+    /* Schema 26 appends yaw_kd; a schema 25 record (41 floats) still loads with the default. */
+    param_defaults(&p);
+    p.yaw_kd = .4f; p.turn_boost = .35f;
+    assert(param_encode(&p, 14, rec) && param_decode(rec, &q, &seq) && seq == 14);
+    assert(q.yaw_kd == .4f && memcmp(&p, &q, sizeof p) == 0);
+    uint8_t old25[APP_PARAM_RECORD_BYTES];
+    memcpy(old25, rec, sizeof old25);
+    put32(old25 + 4, 25); put32(old25 + 12, 41);
+    memset(old25 + 32 + 41 * 4, 0xff, 4);
+    put32(old25 + 248, app_crc32(old25, 248));
+    assert(param_decode(old25, &q, &seq) && q.turn_boost == .35f);
+    assert(q.yaw_kd == APP_YAW_KD_DEFAULT);
+    put32(old25 + 12, 42); put32(old25 + 248, app_crc32(old25, 248));
+    assert(!param_decode(old25, &q, &seq));
+    param_defaults(&p);
+
     /* The V1.8 record still loads: geometry, calibration and wheel-speed tuning survive. */
     make_legacy(rec);
     assert(param_decode(rec, &q, &seq) && seq == 5);
@@ -182,6 +202,6 @@ int main(void) {
     assert(q.aim_base_m == p.aim_base_m && q.lat_accel_mps2 == p.lat_accel_mps2);
     put32(rec + 12, 54u); put32(rec + 248, app_crc32(rec, 248));
     assert(!param_decode(rec, &q, &seq)); /* wrong float count */
-    puts("PASS: counter/CRC, schema 25 round trip, schema 24-21 load, validation, schema 17 migration");
+    puts("PASS: counter/CRC, schema 26 round trip, schema 25-21 load, validation, schema 17 migration");
     return 0;
 }

@@ -47,7 +47,8 @@ static inline void control_param_defaults(AppParam *p) {
     p->roundabout_hold_ms = 1000.0f;
     p->img_period_s = APP_IMG_PERIOD_DEFAULT_S;
     p->remote_duty = APP_REMOTE_DUTY_DEFAULT;
-    p->turn_boost = APP_TURN_BOOST_DEFAULT;   /* share of max speed used as turning speed on sharp bends */
+    p->turn_boost = APP_TURN_BOOST_DEFAULT;
+    p->yaw_kd = APP_YAW_KD_DEFAULT;   /* share of max speed used as turning speed on sharp bends */
     p->flags = APP_FLAG_UART3_9600;   /* 出厂 HC-06 是 9600；菜单里切到 115200 后清掉 */
 }
 #endif

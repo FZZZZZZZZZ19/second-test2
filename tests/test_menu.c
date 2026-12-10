@@ -137,7 +137,7 @@ int main(void) {
 
     /* control parameters (speed loop, tuning, yaw gains, img period). */
     pick(&m, "control"); way(&m, 1);
-    assert(m.page == MENU_PARAMS && !strcmp(menu_title(&m), "control parameters") && menu_count(&m) == 12);
+    assert(m.page == MENU_PARAMS && !strcmp(menu_title(&m), "control parameters") && menu_count(&m) == 13);
     assert(edit_field(&m, &p, "speed Kp", "0.8") && fabsf(p.speed_kp - .8f) < 1e-6f);
     assert(edit_field(&m, &p, "duty limit 0..0.8", "0.5") && fabsf(p.duty_limit - .5f) < 1e-6f);
     assert(!edit_field(&m, &p, "duty limit 0..0.8", "0.9"));
@@ -146,6 +146,8 @@ int main(void) {
     assert(edit_field(&m, &p, "tune time s", "15") && p.tune_duration_s == 15);
     assert(!edit_field(&m, &p, "yaw Kp", "25") && edit_field(&m, &p, "yaw Kp", "8") && p.yaw_kp == 8);
     assert(edit_field(&m, &p, "yaw Ki", "1"));
+    assert(p.yaw_kd == 0 && edit_field(&m, &p, "yaw Kd", "0.5") && fabsf(p.yaw_kd - .5f) < 1e-6f);
+    assert(!edit_field(&m, &p, "yaw Kd", "3") && edit_field(&m, &p, "yaw Kd", "0"));
     assert(p.img_period_s == 4 && edit_field(&m, &p, "img period s", "5") && p.img_period_s == 5);
     assert(!edit_field(&m, &p, "img period s", "0.5") && !edit_field(&m, &p, "img period s", "61") && p.img_period_s == 5);
     assert(edit_field(&m, &p, "remote duty", "0.4") && fabsf(p.remote_duty - .4f) < 1e-6f);
