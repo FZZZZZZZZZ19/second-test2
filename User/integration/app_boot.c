@@ -13,16 +13,12 @@ static uint8_t sent_state = 0xff, sent_flag = 0xff; /* 上次回传过的状态�
 static uint32_t sent_state_ms;                      /* 上次发送时间，用于限流 */
 bool app_boot_init(void) {
     board_clock_init();
-    /* 参数还不知道时先按出厂模块的 9600 起，读完 Flash 再按标志改。 */
-    uart_init(DEBUG_UART_INDEX, 9600, DEBUG_UART_TX_PIN, DEBUG_UART_RX_PIN);
+    /* 链路固定在 115200：模块已用 AT+BAUD8 改过，不再考虑 9600。 */
+    uart_init(DEBUG_UART_INDEX, 115200, DEBUG_UART_TX_PIN, DEBUG_UART_RX_PIN);
     board_uart3_own_rx();   /* 串口命令由本程序解析 */
     board_controls_init();
     param_defaults(&g_app_param);
     (void)param_store_load(&g_app_param);
-    /* 必须在 param_store_load 之后：之前读到的还是全 0 的 g_app_param，
-     * 会让每次开机都按 115200 启动，而模块是 9600 时整条链路都是乱码。 */
-    if (!(g_app_param.flags & APP_FLAG_UART3_9600))
-        uart_init(DEBUG_UART_INDEX, 115200, DEBUG_UART_TX_PIN, DEBUG_UART_RX_PIN);
     (void)side_encoder_init();
     app_control_init();
     pit_ms_init(TIM6_PIT, APP_CONTROL_PERIOD_MS);

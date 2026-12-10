@@ -126,7 +126,8 @@ bool board_uart3_to_115200(char *reply, unsigned size) {
     uart_write_buffer(UART_3, (const uint8_t *)"AT\r\n", 4);
     if (uart3_listen(300, reply, size) && strstr(reply, "OK"))
         return true;
-    uart_init(UART_3, 9600, DEBUG_UART_TX_PIN, DEBUG_UART_RX_PIN);   /* 都失败：退回 9600 */
+    /* 失败也要回到开机默认的 115200，否则这条链路会一直停在 9600 直到重启 */
+    uart_init(UART_3, 115200, DEBUG_UART_TX_PIN, DEBUG_UART_RX_PIN);
     return false;
 }
 
