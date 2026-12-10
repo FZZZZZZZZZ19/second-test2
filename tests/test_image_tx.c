@@ -69,13 +69,15 @@ int main(void) {
     unsigned got = 0;
     check_chunks(wire, wire_len, payload, &got, 1);
 
-    /* Ramp: output pixel x is the 2x2 mean of source columns 2x..2x+1, then the top 4 bit. */
+    /* Ramp: 输出像素取它在源图覆盖的那小块的平均值，再取高 4 位。 */
     for (unsigned x = 0; x < IMG_TX_W; x++) {
-        unsigned sum = 0;
-        for (unsigned dy = 0; dy < 2; dy++)
-            for (unsigned dx = 0; dx < 2; dx++)
-                sum += pixels[dy][2 * x + dx];
-        unsigned want = sum >> 6;
+        unsigned x0 = (unsigned)((uint32_t)x * APP_WIDTH / IMG_TX_W);
+        unsigned x1 = (unsigned)(((uint32_t)x + 1u) * APP_WIDTH + IMG_TX_W - 1u) / IMG_TX_W;
+        if (x1 <= x0) x1 = x0 + 1u;
+        if (x1 > APP_WIDTH) x1 = APP_WIDTH;
+        unsigned sum = 0, cnt = 0;
+        for (unsigned sx = x0; sx < x1; sx++) { sum += pixels[0][sx]; cnt++; }  /* 该行像素只与 x 有关 */
+        unsigned want = (sum / cnt) >> 4;
         unsigned byte = payload[x / 2];
         unsigned value = (x & 1) ? (byte & 15) : (byte >> 4);
         assert(value == want);

@@ -16,8 +16,10 @@
  *               | data[len] | crc16 u16
  * crc16 is CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF) over fmt..data.
  * data: payload byte range [idx * IMG_TX_CHUNK, +len); two pixels per byte, high nibble first. */
-#define IMG_TX_W (APP_WIDTH / 2u)   /* even: two pixels are packed per byte */
-#define IMG_TX_H (APP_HEIGHT / 2u)
+/* 输出 124x80：像素是 94x60 的 1.76 倍，宽高比仍是 188:120，不变形。
+ * 全尺寸 188x120 的 4 位数据要 11.3 KB，RAM 放不下（只剩 1 KB）。 */
+#define IMG_TX_W 124u
+#define IMG_TX_H 80u
 #define IMG_TX_PAYLOAD (IMG_TX_W * IMG_TX_H / 2u)
 #define IMG_TX_CHUNK 120u                       /* payload bytes per chunk */
 #define IMG_TX_CHUNKS ((IMG_TX_PAYLOAD + IMG_TX_CHUNK - 1u) / IMG_TX_CHUNK)

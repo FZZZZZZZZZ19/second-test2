@@ -57,16 +57,27 @@ bool image_tx_begin(ImageTx *t, const uint8_t *pixels, unsigned w, unsigned h, u
     if (t->busy || !pixels || w != APP_WIDTH || h != APP_HEIGHT || stride < w)
         return false;
     uint8_t *out = t->image;
-    for (unsigned y = 0; y < IMG_TX_H; y++) {
-        const uint8_t *rows = pixels + (2 * y) * stride;
-        for (unsigned x = 0; x < IMG_TX_W; x += 2) {
+    /* 等比缩放：每个输出像素取它在源图里覆盖的那一小块的平均值，边缘不留缝。 */
+    for (unsigned oy = 0; oy < IMG_TX_H; oy++) {
+        unsigned y0 = (unsigned)((uint32_t)oy * APP_HEIGHT / IMG_TX_H);
+        unsigned y1 = (unsigned)(((uint32_t)oy + 1u) * APP_HEIGHT + IMG_TX_H - 1u) / IMG_TX_H;
+        if (y1 <= y0) y1 = y0 + 1u;
+        if (y1 > APP_HEIGHT) y1 = APP_HEIGHT;
+        for (unsigned ox = 0; ox < IMG_TX_W; ox += 2u) {
             unsigned n[2];
-            for (unsigned k = 0; k < 2; k++) {
-                unsigned sx = 2 * (x + k), sum = 0;
-                for (unsigned dy = 0; dy < 2; dy++)
-                    for (unsigned dx = 0; dx < 2; dx++)
-                        sum += rows[dy * stride + sx + dx];
-                n[k] = sum >> 6; /* mean of 4 pixels (128 max), then >> 4 for the nibble */
+            for (unsigned k = 0; k < 2u; k++) {
+                unsigned xx = ox + k;
+                unsigned x0 = (unsigned)((uint32_t)xx * APP_WIDTH / IMG_TX_W);
+                unsigned x1 = (unsigned)(((uint32_t)xx + 1u) * APP_WIDTH + IMG_TX_W - 1u) / IMG_TX_W;
+                if (x1 <= x0) x1 = x0 + 1u;
+                if (x1 > APP_WIDTH) x1 = APP_WIDTH;
+                unsigned sum = 0, cnt = 0;
+                for (unsigned yy = y0; yy < y1; yy++)
+                    for (unsigned sx = x0; sx < x1; sx++) {
+                        sum += pixels[yy * stride + sx];
+                        cnt++;
+                    }
+                n[k] = (sum / cnt) >> 4;    /* 平均灰度 0..255 -> 4 位 0..15 */
             }
             *out++ = (uint8_t)((n[0] << 4) | n[1]);
         }

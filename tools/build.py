@@ -36,6 +36,9 @@ def main():
     sources = []
     for folder in ['User', 'Core', 'Debug', 'Peripheral/src', 'zf_common', 'zf_driver', 'zf_device', 'zf_components']:
         sources += sorted((ROOT / folder).rglob('*.c') if folder == 'User' else (ROOT / folder).glob('*.c'))
+    # 未使用的驱动逐个 .o 直接链接会白占 RAM（scc8660 就占 38 KB），从编译列表里去掉。
+    unused = {'zf_device_scc8660_dvp.c', 'zf_device_wifi_spi.c'}
+    sources = [src for src in sources if src.name not in unused]
     sources += [ROOT / 'Startup/startup_ch32v30x_D8C.S']
 
     def compile_one(src):
