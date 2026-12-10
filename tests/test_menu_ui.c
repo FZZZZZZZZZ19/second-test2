@@ -151,13 +151,13 @@ int main(void) {
     assert(image_count() == images_before);                      /* toggle off: no pictures */
     g_app_param.flags |= APP_FLAG_IMG_TX;
     debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
-    for(unsigned i=0;i<260;i++) poll(1);                         /* 260 polls x 16 bytes covers one chunked frame */
+    for(unsigned i=0;i<520;i++) poll(1);                         /* 260 polls x 16 bytes covers one chunked frame */
     assert(image_count()==images_before+1);
     unsigned vofa_before=vofa_count(); for(int k=0;k<3;k++) poll(60);
     assert(vofa_count()==vofa_before);                           /* 9600: VOFA is muted while img tx is on */
     poll((unsigned)(g_app_param.img_period_s*1000.0f)+50);       /* wait out the period */
     debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});
-    for(unsigned i=0;i<260;i++) poll(1);
+    for(unsigned i=0;i<520;i++) poll(1);
     assert(image_count()==images_before+2);
     g_app_param.flags &= ~APP_FLAG_IMG_TX;
     poll((unsigned)(g_app_param.img_period_s*1000.0f)+150); debug_view_frame(&next_frame,&s,v,(VisionElementDebug){0});

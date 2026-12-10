@@ -32,7 +32,7 @@ typedef struct {
     uint8_t chunk[IMG_TX_CHUNK_MAX];            /* the chunk currently on the wire */
     uint16_t seq, pos, chunk_len;
     uint8_t index, chunks;
-    uint32_t started_ms;
+    uint32_t started_ms, gap_until_ms;
     bool busy, started; /* started: a picture has been sent since the last rearm */
 } ImageTx;
 
@@ -48,5 +48,5 @@ bool image_tx_due(const ImageTx *t, uint32_t now_ms, float period_s);
  * are copied here, so the caller may release the frame at once. False if busy or the frame does not fit. */
 bool image_tx_begin(ImageTx *t, const uint8_t *pixels, unsigned w, unsigned h, unsigned stride, uint32_t now_ms);
 /* Send at most max_bytes without ever waiting: a byte goes out only while ready() says the port can take it. */
-unsigned image_tx_pump(ImageTx *t, bool (*ready)(void), void (*put)(uint8_t), unsigned max_bytes);
+unsigned image_tx_pump(ImageTx *t, bool (*ready)(void), void (*put)(uint8_t), unsigned max_bytes, uint32_t now_ms);
 #endif

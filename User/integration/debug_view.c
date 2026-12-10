@@ -339,7 +339,7 @@ void debug_view_poll(const ControlSnapshot *s) {
     /* UART3 is shared by the picture and VOFA. Both are fed a few bytes per pass and never wait: at 9600 a
      * blocking 20-byte write would cost ~20 ms of the main loop. A picture has priority; VOFA resumes after it. */
     if (image_tx_busy(&img_tx))
-        (void)image_tx_pump(&img_tx, board_uart3_tx_ready, board_uart3_put, 16);
+        (void)image_tx_pump(&img_tx, board_uart3_tx_ready, board_uart3_put, 16, now);
     else if (msg_count) {
         const char *cur = msg_q[msg_head];
         uint8_t len = (uint8_t)strlen(cur);

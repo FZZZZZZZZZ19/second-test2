@@ -81,16 +81,23 @@ bool image_tx_begin(ImageTx *t, const uint8_t *pixels, unsigned w, unsigned h, u
     return true;
 }
 
-unsigned image_tx_pump(ImageTx *t, bool (*ready)(void), void (*put)(uint8_t), unsigned max_bytes) {
+unsigned image_tx_pump(ImageTx *t, bool (*ready)(void), void (*put)(uint8_t), unsigned max_bytes,
+                       uint32_t now_ms) {
     unsigned n = 0;
+    if (!t->busy || (int32_t)(t->gap_until_ms - now_ms) > 0)
+        return 0;
     while (t->busy && n < max_bytes && ready()) {
         put(t->chunk[t->pos++]);
         n++;
         if (t->pos >= t->chunk_len) {
             if (++t->index >= t->chunks)
                 t->busy = false;
-            else
+            else {
                 build_chunk(t);
+                /* 块之间留一点空隙，让蓝牙模块把缓冲排空，避免丢字节 */
+                t->gap_until_ms = now_ms + APP_IMG_CHUNK_GAP_MS;
+                break;
+            }
         }
     }
     return n;

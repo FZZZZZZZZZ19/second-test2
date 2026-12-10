@@ -8,6 +8,8 @@ static uint8_t pixels[APP_HEIGHT][APP_WIDTH + 4];
 static uint8_t wire[4 * IMG_TX_CHUNK_MAX * IMG_TX_CHUNKS];
 static unsigned wire_len;
 static unsigned budget; /* how many bytes the fake port accepts before it reports "not ready" */
+static uint32_t t_ms = 1;
+
 static bool ready(void) { return budget > 0; }
 static void put(uint8_t b) { assert(budget > 0 && wire_len < sizeof wire); budget--; wire[wire_len++] = b; }
 static unsigned rd16(const uint8_t *p) { return (unsigned)p[0] | ((unsigned)p[1] << 8); }
@@ -56,12 +58,12 @@ int main(void) {
     /* The port takes a few bytes at a time; the pump never sends more than it is allowed or ready for. */
     wire_len = 0;
     budget = 5;
-    assert(image_tx_pump(&t, ready, put, 16) == 5 && wire_len == 5 && image_tx_busy(&t));
+    assert(image_tx_pump(&t, ready, put, 16, t_ms) == 5 && wire_len == 5 && image_tx_busy(&t));
     budget = 100;
-    assert(image_tx_pump(&t, ready, put, 16) == 16);
+    assert(image_tx_pump(&t, ready, put, 16, t_ms) == 16);
     budget = 0;
-    assert(image_tx_pump(&t, ready, put, 16) == 0);
-    while (image_tx_busy(&t)) { budget = 7; image_tx_pump(&t, ready, put, 16); }
+    assert(image_tx_pump(&t, ready, put, 16, t_ms) == 0);
+    while (image_tx_busy(&t)) { budget = 7; image_tx_pump(&t, ready, put, 16, t_ms); t_ms += APP_IMG_CHUNK_GAP_MS; }
 
     /* Every chunk is self-contained: magic, geometry, sequence, index and its own CRC16. */
     unsigned got = 0;
@@ -86,7 +88,7 @@ int main(void) {
     memset(pixels, 0, sizeof pixels);
     assert(t.image[0] == 0xFF);
     wire_len = 0;
-    while (image_tx_busy(&t)) { budget = 64; image_tx_pump(&t, ready, put, 64); }
+    while (image_tx_busy(&t)) { budget = 64; image_tx_pump(&t, ready, put, 64, t_ms); t_ms += APP_IMG_CHUNK_GAP_MS; }
     check_chunks(wire, wire_len, payload, &got, 2);
 
     /* A chunk that loses a byte only fails its own CRC; the neighbouring chunks still verify. */
@@ -112,6 +114,29 @@ int main(void) {
     assert(!image_tx_begin(&t, NULL, APP_WIDTH, APP_HEIGHT, APP_WIDTH, 0));
     assert(!image_tx_begin(&t, &pixels[0][0], APP_WIDTH - 2, APP_HEIGHT, APP_WIDTH, 0));
     assert(!image_tx_begin(&t, &pixels[0][0], APP_WIDTH, APP_HEIGHT, APP_WIDTH - 1, 0));
+    /* 每块之间留空隙：块刚发完时立即再泵应当被拒绝，过了空隙才继续。 */
+    {
+        static ImageTx g;
+        image_tx_init(&g);
+        uint32_t t0 = 100;
+        assert(image_tx_begin(&g, &pixels[0][0], APP_WIDTH, APP_HEIGHT, sizeof pixels[0], t0));
+        wire_len = 0;
+        budget = IMG_TX_CHUNK_MAX;
+        unsigned sent = image_tx_pump(&g, ready, put, IMG_TX_CHUNK_MAX, t0);
+        assert(sent == IMG_TX_CHUNK_MAX && image_tx_busy(&g));
+        budget = 16;
+        assert(image_tx_pump(&g, ready, put, 16, t0) == 0);                       /* 空隙未到 */
+        budget = 16;
+        assert(image_tx_pump(&g, ready, put, 16, t0 + APP_IMG_CHUNK_GAP_MS) > 0); /* 空隙过后继续 */
+        while (image_tx_busy(&g)) {
+            budget = IMG_TX_CHUNK_MAX;
+            image_tx_pump(&g, ready, put, IMG_TX_CHUNK_MAX, t0);
+            t0 += APP_IMG_CHUNK_GAP_MS;
+        }
+        unsigned got2 = 0;
+        check_chunks(wire, wire_len, payload, &got2, 1);
+    }
+
     puts("PASS: chunked picture: 24 self-checking chunks, reassembly, per-chunk CRC, copy-on-begin, pump, period");
     return 0;
 }
