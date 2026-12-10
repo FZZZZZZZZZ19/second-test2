@@ -10,7 +10,6 @@ static uint32_t pipeline_session;
 static VisionOutput observation; /* static: the 2 KiB stack has no room for a path */
 static uint8_t last_element;
 static uint8_t sent_state = 0xff, sent_flag = 0xff; /* 上次回传过的状态机数值，变了才发 */
-static uint32_t sent_state_ms;                      /* 上次发送时间，用于限流 */
 bool app_boot_init(void) {
     board_clock_init();
     /* 链路固定在 115200：模块已用 AT+BAUD8 改过，不再考虑 9600。 */
@@ -58,14 +57,12 @@ void app_main_poll(void) {
         if (observation.element_debug.available && !(g_app_param.flags & APP_FLAG_IMG_TX) &&
             !debug_view_binary_stream()) {
             uint8_t st = observation.element_debug.state, fl = observation.element_debug.flag;
-            if ((st != sent_state || fl != sent_flag) &&
-                (uint32_t)(board_time_ms() - sent_state_ms) >= APP_STATE_MSG_MIN_MS) {
+            if (st != sent_state || fl != sent_flag) {   /* 只在变化时发 */
                 char msg[20];
                 snprintf(msg, sizeof msg, "S%u F%u", (unsigned)st, (unsigned)fl);
                 debug_view_uart_message(msg);
                 sent_state = st;
                 sent_flag = fl;
-                sent_state_ms = board_time_ms();
             }
         }
         MotionRequest request = {.frame_id = frame.frame_id, .capture_ms = frame.capture_ms,
