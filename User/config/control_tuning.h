@@ -50,5 +50,7 @@ static inline void control_param_defaults(AppParam *p) {
     p->remote_duty = APP_REMOTE_DUTY_DEFAULT;
     p->turn_boost = APP_TURN_BOOST_DEFAULT;
     p->yaw_kd = APP_YAW_KD_DEFAULT;
+    /* 进 Y 后方向翻转的最小间隔（秒）；30 s 内再进 Y 不翻转，Flash 可调。 */
+    p->y_flip_gap_s = 30.0f;
 }
 #endif

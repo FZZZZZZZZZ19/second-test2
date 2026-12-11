@@ -2,22 +2,21 @@
  * 视觉识别（与队友的参考实现 camera.c 同一套算法）。
  *
  * 主流程：大津阈值 → 底部找白线起点 → Moore 邻域爬出左右边线 →
- * 段方向 + 众数滤波 + 压缩成折点 → analyze_dir() 判元素（直角/十字/Y/
- * 环岛进出）→ 按元素补中线 → connect_line 补成连续 final_line。
+ * 段方向角 + 滤波 + 按角度合并折点 → turn_type()/analyze_dir() 判元素
+ * （直角/十字/Y/环岛进出）→ 按元素补中线 → connect_line 补成连续 final_line。
  *
  * 与参考实现的差异只在工程适配上（不影响识别结果）：
  *   1) 输入是 FrameView（pixels + stride），不再直接读 mt9v03x_image；
- *   2) 二值图按位压缩，点坐标 uint8_t、方向 int8_t、中线 int16_t，
- *      目标线数组改用最小容量，保证 64 KiB SRAM 放得下；
+ *   2) 二值图按位压缩，点坐标 uint8_t、段方向角 int16_t、方向码 int8_t、
+ *      中线 int16_t，目标线数组改用最小容量，保证 64 KiB SRAM 放得下；
  *   3) 去掉 SCUT 画图/日志（画面标记由 integration/debug_view.c 绘制）；
- *   4) 巡线点数组多留 1 个槽位：参考实现的 line_seg_dir() 求最后一段方向时
- *      读 points[end]，end 可能等于 n，原版这里会读到数组外；
- *   5) 补线/压缩都按 LINE_LENGTH / FINAL_LINE_MAX 截断（参考实现这一版
+ *   4) 补线/压缩都按 LINE_LENGTH / FINAL_LINE_MAX 截断（参考实现这一版
  *      也已经在补线里做了同样的截断）；
- *   6) 每帧把 final_line 的前 TEAM_VISION_LINE_POINTS 个点发布给电控。
+ *   5) 每帧把 final_line 的前 TEAM_VISION_LINE_POINTS 个点发布给电控。
  */
 #include "vision_all.h"
 
+#include <math.h>
 #include <string.h>
 
 #define SCUT_IMAGE_H ((int)APP_HEIGHT)
@@ -27,18 +26,17 @@ static const FrameView *source_frame;
 static uint8_t g_binary[SCUT_IMAGE_H][(SCUT_IMAGE_W+7)/8];
 
 static int Offset_x = 6;
-static int Offset_y = 10;
-static int Offset_y_roundabout = 8;
+static int Offset_y_crossing = 10;
+static int Offset_y_roundabout = 5;
 
 static int lx,ly,rx,ry;
 
 /* 这些数组都放在 .bss 里，芯片只有 64 KiB SRAM（可用约 61 KiB），
  * 所以按实际取值范围选最小类型：
  *   坐标 x∈[0,187]、y∈[0,119]  -> uint8_t
- *   8 邻域方向 0..7             -> int8_t
- * 巡线点数组多留 1 个槽位：line_seg_dir() 求最后一段方向时读 points[end]，
- * end 可能等于 n（=MAX_STEP），参考实现这里会读到数组外，留 1 格避免越界。 */
-static uint8_t l_points[MAX_STEP + 1][2], r_points[MAX_STEP + 1][2];
+ *   段方向角 -180..180          -> int16_t
+ *   8 方向兼容码 0..7            -> int8_t */
+static uint8_t l_points[MAX_STEP][2], r_points[MAX_STEP][2];
 static int l_statics, r_statics;
 static int16_t target_mid_line[LINE_LENGTH][2];
 static int target_statics;
@@ -262,7 +260,7 @@ static int find_y_start(int start_y,int Center)
         right = x - 1;
         width = right - left + 1;
 
-        if (width < 3 || width > 40) {
+        if (width < 3 || width > 80) {
             continue;
         }
         if (left <= 0 || right >= SCUT_IMAGE_W - 1) {
@@ -598,6 +596,56 @@ int r_seg_statics = 0;          /* 右折线实际分出来的段数 */
  * 后面要把段号换算成巡线点号（段号 × 每段点数）时用它，别再写死 LINE_SEG_STEP。 */
 int g_seg_step = LINE_SEG_STEP;
 
+/* ============ 段方向：角度 + 合并容差 ============
+ * 方向不再量化成 8 个方向，而是直接存角度（度，-180..180）：
+ *   0=向右(E)  +90=向下(S)  ±180=向左(W)  -90=向上(N)
+ * 合并时"相邻两段的角度差 <= SEG_MERGE_ANGLE_TOL 度"就算同一方向，
+ * 合并后的方向取这一组各段角度的平均（按段数加权）。
+ * SEG_ANGLE_NONE 当空槽：-1 现在是合法角度（179° 附近），不能再用 -1 表示没数据。
+ */
+#define SEG_ANGLE_NONE        999   /* 空槽：这一段没数据（角度无定义） */
+#define SEG_MERGE_ANGLE_TOL   20    /* 相邻两段角度差 <= 20° 就算同一方向（可调） */
+
+static int16_t l_seg_angle[LINE_SEG_MAX];  /* 左折线每一段的方向角（度），SEG_ANGLE_NONE=无效 */
+static int16_t r_seg_angle[LINE_SEG_MAX];  /* 右折线每一段的方向角（度） */
+
+/* 把角度规整到 -180..180。 */
+static int angle_norm(int a)
+{
+    while (a > 180)  { a -= 360; }
+    while (a < -180) { a += 360; }
+    return a;
+}
+
+/* 两个角度的夹角（0..180 度），按环形算：179° 和 -179° 只差 2°。 */
+static int angle_diff(int a, int b)
+{
+    int d = angle_norm(a - b);
+    return (d < 0) ? -d : d;
+}
+
+/* 由向量算方向角（度，-180..180）；零向量返回 SEG_ANGLE_NONE。 */
+static int angle_of_vector(int vx, int vy)
+{
+    double ang;
+
+    if (vx == 0 && vy == 0) {
+        return SEG_ANGLE_NONE;
+    }
+    ang = atan2((double)vy, (double)vx) * 57.29577951308232;   /* 180/π */
+    return (ang >= 0.0) ? (int)(ang + 0.5) : (int)(ang - 0.5);
+}
+
+/* 角度 → 老的 8 方向码（0=E 1=SE 2=S 3=SW 4=W 5=NW 6=N 7=NE）。 */
+static int dir8_of_angle(int a)
+{
+    if (a == SEG_ANGLE_NONE) {
+        return -1;
+    }
+    a = (angle_norm(a) + 360) % 360;    /* 0..359 */
+    return ((a + 22) / 45) % 8;         /* 以 22.5° 为分界 */
+}
+
 /**
  * @brief 把一个方向向量量化到 8 个方向之一。
  * @param[in] vx,vy 合向量（屏幕坐标：x 向 E，y 向 S）
@@ -628,21 +676,21 @@ int dir8_of_vector(int vx, int vy)
 }
 
 /**
- * @brief 把一段折线按每 seg_step 个点切开，求每一段的方向（8 等分）。
- * @param[in]  points   巡线点数组（l_points / r_points）
+ * @brief 把一段折线按每 seg_step 个点切开，求每一段的方向角（度）。
+ * @param[in]  points   折线点数组（l_points / r_points）
  * @param[in]  n        有效点数（l_statics / r_statics）
  * @param[in]  seg_step 每段多少个点，<= 0 时用 LINE_SEG_STEP
- * @param[out] out      段方向结果，out[0] 是最下面（最先走到）的一段
+ * @param[out] out      段方向角（-180..180），out[0] 是最下面（最先走到）的一段
  * @param[in]  out_max  out 的容量，防止越界
  * @return 分出来的段数；0 = 没有点
- * @note   和旧版不同：不再累加每一步的 8 邻域方向，而是直接用这一段的
- *         首尾点坐标相减求合向量；不足 5 个点的段方向无效（-1）。
- *         末尾不满 seg_step 的一段也算一段（剩下几个点就用几个点）。
+ * @note   方向直接由"这一段的起点 → 终点"的向量算，不再量化成 8 个方向。
+ *         末尾不满 seg_step 的一段也算一段（剩下几个点就用几个点）；
+ *         点太少的段记为 SEG_ANGLE_NONE，out 的下标始终等于段号。
  */
-int line_seg_dir(const uint8_t (*points)[2], int n, int seg_step, int8_t *out, int out_max)
+int line_seg_dir(const uint8_t (*points)[2], int n, int seg_step, int16_t *out, int out_max)
 {
     int seg = 0;
-    int start, end;
+    int start, end, last;
     int vx, vy;
 
     if (points == 0 || out == 0 || out_max <= 0 || n <= 0) {
@@ -660,15 +708,16 @@ int line_seg_dir(const uint8_t (*points)[2], int n, int seg_step, int8_t *out, i
         if (end > n) {
             end = n;                /* 末尾不满一段，按剩下的点算 */
         }
+        last = end - 1;             /* 这一段的最后一个点（end 是下一段的起点） */
 
         vx = 0;
         vy = 0;
-        if (end - start >= 5) {
-            vx = (int)points[end][0] - (int)points[start][0];
-            vy = (int)points[end][1] - (int)points[start][1];
-            out[seg] = (int8_t)dir8_of_vector(vx, vy);
+        if (end - start >= 5 && last > start) {
+            vx = (int)points[last][0] - (int)points[start][0];
+            vy = (int)points[last][1] - (int)points[start][1];
+            out[seg] = (int16_t)angle_of_vector(vx, vy);
         } else {
-            out[seg] = -1;
+            out[seg] = SEG_ANGLE_NONE;
         }
         seg++;
     }
@@ -677,26 +726,33 @@ int line_seg_dir(const uint8_t (*points)[2], int n, int seg_step, int8_t *out, i
 }
 
 /**
- * @brief 求左右边线每一段的方向，分别存进 l_seg_dir[] / r_seg_dir[]。
+ * @brief 求左右边线每一段的方向角，分别存进 l_seg_angle[] / r_seg_angle[]。
  * @param[in] seg_step 每段多少个点，<= 0 时用 LINE_SEG_STEP
  * @return 左右两边里段数较少的那个（方便按下标成对使用）
- * @note  每帧巡线之后调用一次即可（camera_process 里 forward() /
- *        getmin_statics() 之后加一句 get_line_seg_dir(0); ）。
- *        实际段数分别在 l_seg_statics / r_seg_statics 里；两条线点数
- *        常常不一样，所以可能一边比另一边多出几段。
- *        想固定分成 N 段：传 l_statics / N 就行（如 get_line_seg_dir(l_statics/5)）。
+ * @note  每帧巡线之后调用一次即可。实际段数分别在 l_seg_statics / r_seg_statics；
+ *        同时把角度换回 8 方向码存进 l_seg_dir[] / r_seg_dir[]，给滤波器用。
  */
 int get_line_seg_dir(int seg_step)
 {
+    int i;
+
     if (seg_step <= 0) {
         seg_step = LINE_SEG_STEP;   /* 和 line_seg_dir 里的默认值保持一致 */
     }
     g_seg_step = seg_step;          /* 记下实际段长，段号↔点号换算要用 */
 
     l_seg_statics = line_seg_dir(l_points, l_statics, seg_step,
-                                 l_seg_dir, LINE_SEG_MAX);
+                                 l_seg_angle, LINE_SEG_MAX);
     r_seg_statics = line_seg_dir(r_points, r_statics, seg_step,
-                                 r_seg_dir, LINE_SEG_MAX);
+                                 r_seg_angle, LINE_SEG_MAX);
+
+    /* 兼容码：滤波器还按 0..7 比较 */
+    for (i = 0; i < l_seg_statics; i++) {
+        l_seg_dir[i] = (int8_t)dir8_of_angle(l_seg_angle[i]);
+    }
+    for (i = 0; i < r_seg_statics; i++) {
+        r_seg_dir[i] = (int8_t)dir8_of_angle(r_seg_angle[i]);
+    }
 
     return mymin(l_seg_statics, r_seg_statics);
 }
@@ -887,20 +943,21 @@ int get_line_seg_dir_filt(int win)
     return mymin(l_seg_filt_statics, r_seg_filt_statics);
 }
 
-/* ============ 段方向压缩（删短 run + 连续相同的合并成一个） ============
- * 滤波版（l_seg_dir_filt）是用前值补、长度不变；压缩版是"真删再合并"：
- * 把连续相同的方向看成一个 run，只有长度 >= min_run 的 run 才认为可信，
- * 短于 min_run 的（只出现一次的孤立方向、以及整段没数据的 -1 run）直接删掉；
- * 剩下的按原顺序压紧，并且连续相同的方向只留一个（跨过被删掉的 run 之后
- * 方向相同的也合并）。所以 l_seg_dir_pack 里相邻两个值一定不同，
- * 段数也一定比原来少，段号不再和原来的段对应。
- * 压缩结果之后的槽位统一填 -1（0 是真正的 E 方向，不能拿 0 当空槽）。
+/* ============ 段方向压缩（按角度合并 + 删短组） ============
+ * 输入是每一段的方向角（l_seg_angle / r_seg_angle）。连续的段只要和当前
+ * 这一组的平均方向相差不超过 SEG_MERGE_ANGLE_TOL 度，就当成同一方向并成
+ * 一组，组的方向取组内各段角度的平均（按段数加权）；一组不足 min_run 段
+ * 就整组删掉。剩下的按原顺序压紧，跨过被删的短组之后方向仍相近的也并进
+ * 上一组。所以 l_seg_angle_pack 里相邻两项的角度差一定 > SEG_MERGE_ANGLE_TOL。
+ * l_seg_dir_pack / r_seg_dir_pack 是同一批结果换回 0..7 的兼容码。
  */
 
 #define LINE_COMPACT_N  10      /* 压缩只处理前多少段（最下面、离车最近的那几段） */
 
-int8_t l_seg_dir_pack[LINE_SEG_MAX];    /* 左折线压缩后的段方向 0..7，空槽为 -1 */
-int8_t r_seg_dir_pack[LINE_SEG_MAX];    /* 右折线压缩后的段方向 0..7，空槽为 -1 */
+int16_t l_seg_angle_pack[LINE_SEG_MAX]; /* 左折线合并后的方向角（度），空槽为 SEG_ANGLE_NONE */
+int16_t r_seg_angle_pack[LINE_SEG_MAX]; /* 右折线合并后的方向角（度） */
+int8_t l_seg_dir_pack[LINE_SEG_MAX];    /* 左折线压缩后的方向码 0..7（兼容用），空槽为 -1 */
+int8_t r_seg_dir_pack[LINE_SEG_MAX];    /* 右折线压缩后的方向码 0..7（兼容用），空槽为 -1 */
 int l_seg_pack_statics = 0;             /* 左折线压缩后的段数 */
 int r_seg_pack_statics = 0;             /* 右折线压缩后的段数 */
 
@@ -912,33 +969,32 @@ int l_first_bend_y = -1;
 int r_first_bend_y = -1;
 
 /**
- * @brief 按 run 压缩段方向数组：只处理最下面（最先走到）的前
- *        LINE_COMPACT_N 段，删掉长度不足 min_run 的 run，连续相同的
- *        方向合并成一个值；压缩结果之后的槽位全部置 -1。
- * @param[in]  src      输入段方向数组
+ * @brief 按角度合并段方向：只处理最下面（最先走到）的前 LINE_COMPACT_N 段。
+ * @param[in]  src      输入段方向角数组（SEG_ANGLE_NONE = 这一段没数据）
  * @param[in]  n        输入段数
- * @param[out] dst      压缩结果（相邻元素一定不同），未用到的槽位填 -1
+ * @param[out] dst      合并结果（每一组的平均角度），未用到的槽位填 SEG_ANGLE_NONE
  * @param[in]  dst_max  dst 容量，写满就停
- * @param[in]  min_run  一个方向至少要连续出现几段才保留，<= 0 时用 2
+ * @param[in]  min_run  一组里至少要有几段才保留，<= 0 时用 2
  * @param[out] starts   每一项对应的原始段号（可传 0 不要），未用槽位填 -1
- * @return 压缩后的段数；0 = 全被删掉或参数无效（此时 dst 全 -1）
- * @note   只看前 LINE_COMPACT_N 段：巡线是从下往上走的，最下面几段离车最近、
- *         最可信；更上面的段不参与压缩（dst 里对应位置就是 -1）。
- *         先删短 run（含 -1 的 run），再把相邻相同的方向合并成一个，
- *         所以 dst 里不会出现两个连续相同的值；段号不再和原来对应。
- *         参数都做了保护：空指针/非正数安全返回 0。
+ * @return 合并后的组数；0 = 全被删掉或参数无效
+ * @note   相邻两段的角度差 <= SEG_MERGE_ANGLE_TOL 就算同一方向；
+ *         合并后的方向 = 这一组所有段角度的平均（按段数加权）。
+ *         角度是环形的，比较/平均都按 ±180 跨接处理（179° 与 -179° 只差 2°）。
+ *         只看前 LINE_COMPACT_N 段：巡线从下往上走，最下面几段离车最近、最可信。
  */
-int line_seg_compact(const int8_t *src, int n, int8_t *dst, int dst_max,
+int line_seg_compact(const int16_t *src, int n, int16_t *dst, int dst_max,
                      int min_run, int8_t *starts)
 {
-    int i, k, run_len, out;
+    int i, k, out;
+    int base, start, cnt, sum_rel, avg;
+    int acc_ref, acc_sum, acc_cnt;
 
     if (dst == 0 || dst_max <= 0) {
         return 0;
     }
-    /* 未用到的槽位先全部填 -1，避免残留上一帧的结果 */
+    /* 未用到的槽位先填空槽，避免残留上一帧的结果 */
     for (k = 0; k < dst_max; k++) {
-        dst[k] = -1;
+        dst[k] = SEG_ANGLE_NONE;
         if (starts != 0) {
             starts[k] = -1;
         }
@@ -950,32 +1006,61 @@ int line_seg_compact(const int8_t *src, int n, int8_t *dst, int dst_max,
         n = LINE_SEG_MAX;
     }
     if (n > LINE_COMPACT_N) {
-        n = LINE_COMPACT_N;     /* 只压缩最下面（最先走到）的 LINE_COMPACT_N 段 */
+        n = LINE_COMPACT_N;     /* 只合并最下面（最先走到）的 LINE_COMPACT_N 段 */
     }
     if (min_run < 1) {
-        min_run = 2;            /* 默认：必须连续出现两次以上才算可信 */
+        min_run = 2;            /* 默认：一组至少两段才算可信 */
     }
 
     out = 0;
+    acc_ref = 0;
+    acc_sum = 0;
+    acc_cnt = 0;
     i = 0;
+
     while (i < n && out < dst_max) {
-        /* 找出和 src[i] 相同的一整段 run */
-        run_len = 0;
-        while (i + run_len < n && src[i + run_len] == src[i]) {
-            run_len++;
+        if (src[i] == SEG_ANGLE_NONE) {
+            i++;                            /* 这一段没数据：跳过 */
+            continue;
         }
 
-        /* 只保留够长的有效 run；和上一个结果相同就不再写，
-         * 这样跨过被删掉的短 run / -1 run 之后相同的方向也会合并 */
-        if (src[i] >= 0 && src[i] <= 7 && run_len >= min_run &&
-            (out == 0 || dst[out - 1] != src[i])) {
-            dst[out] = src[i];
-            if (starts != 0) {
-                starts[out] = i;    /* 这一项的方向是从第 i 段开始的 */
+        /* 以这一段为基准，往后收集"和当前平均差 <= tol"的连续段 */
+        base = src[i];
+        start = i;
+        cnt = 0;
+        sum_rel = 0;
+        while (i < n && src[i] != SEG_ANGLE_NONE) {
+            if (cnt > 0) {
+                avg = angle_norm(base + (sum_rel + (sum_rel >= 0 ? cnt / 2 : -cnt / 2)) / cnt);
+                if (angle_diff(src[i], avg) > SEG_MERGE_ANGLE_TOL) {
+                    break;
+                }
             }
+            sum_rel += angle_norm(src[i] - base);
+            cnt++;
+            i++;
+        }
+
+        if (cnt < min_run) {
+            continue;                       /* 太短的一组：整组丢掉 */
+        }
+        avg = angle_norm(base + (sum_rel + (sum_rel >= 0 ? cnt / 2 : -cnt / 2)) / cnt);
+
+        /* 和上一条输出方向也相近（中间可能隔着被删掉的短组）：并进上一组 */
+        if (out > 0 && angle_diff(avg, acc_ref) <= SEG_MERGE_ANGLE_TOL) {
+            acc_sum += angle_norm(avg - acc_ref) * cnt;
+            acc_cnt += cnt;
+            dst[out - 1] = (int16_t)angle_norm(acc_ref + (acc_sum + (acc_sum >= 0 ? acc_cnt / 2 : -acc_cnt / 2)) / acc_cnt);
+        } else {
+            dst[out] = (int16_t)avg;
+            if (starts != 0) {
+                starts[out] = (int8_t)start;    /* 这一组从第 start 段开始 */
+            }
+            acc_ref = avg;
+            acc_sum = 0;
+            acc_cnt = cnt;
             out++;
         }
-        i += run_len;
     }
 
     return out;
@@ -1009,25 +1094,49 @@ int first_bend_y(const uint8_t (*pts)[2], int pt_cnt, const int8_t *starts, int 
 }
 
 /**
- * @brief 对左右边线的段方向数组压缩并合并相同方向，
- *        结果存进 l_seg_dir_pack[] / r_seg_dir_pack[]，同时算出
- *        压缩后第一个折点的纵坐标 l_first_bend_y / r_first_bend_y。
- * @param[in] min_run 一个方向至少连续出现几段才保留，<= 0 时用 2
- * @return 左右两边压缩后段数较少的那个
- * @note  先 get_line_seg_dir(0) 求出段方向，再调这个函数。
- *        压缩只处理前 LINE_COMPACT_N 段，压缩结果之后的槽位都是 -1。
- *        想压缩"众数滤波后"的数组，直接调
- *        line_seg_compact(l_seg_dir_filt, l_seg_filt_statics,
- *                         dst, LINE_SEG_MAX, min_run, starts) 即可。
+ * @brief 对左右边线的段方向角按角度合并，结果存进
+ *        l_seg_angle_pack[] / r_seg_angle_pack[]（每一组的平均角度），
+ *        同时算出压缩后第一个折点的纵坐标 l_first_bend_y / r_first_bend_y。
+ * @param[in] min_run 一组至少连续几段才保留，<= 0 时用 2
+ * @return 左右两边压缩后组数较少的那个
+ * @note  先 get_line_seg_dir(0) 求出段方向角，再调这个函数。
+ *        合并只处理前 LINE_COMPACT_N 段，压缩结果之后的槽位是 SEG_ANGLE_NONE。
+ *        另外把合并后的平均角度换回 8 方向码填进 l_seg_dir_pack/r_seg_dir_pack。
  */
 int get_line_seg_dir_compact(int min_run)
 {
-    l_seg_pack_statics = line_seg_compact(l_seg_dir, l_seg_statics,
-                                          l_seg_dir_pack, LINE_SEG_MAX,
+    int i;
+
+    l_seg_pack_statics = line_seg_compact(l_seg_angle, l_seg_statics,
+                                          l_seg_angle_pack, LINE_SEG_MAX,
                                           min_run, l_seg_pack_start);
-    r_seg_pack_statics = line_seg_compact(r_seg_dir, r_seg_statics,
-                                          r_seg_dir_pack, LINE_SEG_MAX,
+    r_seg_pack_statics = line_seg_compact(r_seg_angle, r_seg_statics,
+                                          r_seg_angle_pack, LINE_SEG_MAX,
                                           min_run, r_seg_pack_start);
+
+    /* 这两个数组至少要有两个值：只有一组时（直道）第二个值不存在，
+     * 就用第一个值顶上。这样下游永远能安全地读 [0] 和 [1]，算出来的转角是 0。
+     * starts[1] 保持 -1，免得 first_bend_y 误判出折点。 */
+    if (l_seg_pack_statics == 1) {
+        l_seg_angle_pack[1] = l_seg_angle_pack[0];
+        l_seg_pack_statics = 2;
+    }
+    if (r_seg_pack_statics == 1) {
+        r_seg_angle_pack[1] = r_seg_angle_pack[0];
+        r_seg_pack_statics = 2;
+    }
+
+    /* 兼容码：由合并后的平均角度换算回 0..7，其余槽位 -1 */
+    for (i = 0; i < LINE_SEG_MAX; i++) {
+        l_seg_dir_pack[i] = -1;
+        r_seg_dir_pack[i] = -1;
+    }
+    for (i = 0; i < l_seg_pack_statics; i++) {
+        l_seg_dir_pack[i] = (int8_t)dir8_of_angle(l_seg_angle_pack[i]);
+    }
+    for (i = 0; i < r_seg_pack_statics; i++) {
+        r_seg_dir_pack[i] = (int8_t)dir8_of_angle(r_seg_angle_pack[i]);
+    }
 
     /* 第一段方向变成第二段方向的位置，就是压缩后的第一个折点 */
     l_first_bend_y = first_bend_y(l_points, l_statics,
@@ -1043,7 +1152,7 @@ int get_line_seg_dir_compact(int min_run)
  * restate 0:正常的线 1:十字路口 2: Y型 3: 环岛入口 4:环岛出口 5:Y的出口
  * reflag  0:正常的线 1:识别到路口 2:识别到Y 3
 */
-int l1=-1,r1=-1,l2=-1,r2=-1;
+int l1=200,r1=200,l2=200,r2=200;
 int restate =0,reflag = 0;
 
 void reset_restate(void)
@@ -1051,38 +1160,42 @@ void reset_restate(void)
     restate = 0;reflag = 0;
 }
 
-/* 环岛入口/出口的辅助判断：沿两条边线取若干采样点，比较左右宽度。
- * 参考实现当前版本里这个循环总在第一轮返回，所以实际效果是
- * "底部的左右点不重合就返回 0"；这里按参考原样保留（含 cnt=10）。 */
+/* 环岛入口/出口的辅助判断：从下往上按等间隔采样，比较左右宽度。
+ * 以最下面（离车最近）的宽度为基准，任何采样点宽度 >= 2 倍基准 → 分岔口（返回 1）。 */
+#define IS_V_CNT 10
 static int is_v(void)
 {
-    const int cnt = 10;
+    int statics, step, index, i;
+    int base = 0;
+    int cur_dist, vx, vy;
 
     if (r_statics <= 0 || l_statics <= 0) {
         return -1;
     }
-    int statics = mymin(l_statics, r_statics);
-    int step = (statics - 1) / cnt;
-    int index = 0;
-    int distance = -1;
-    int cur_dist;
-    int vx, vy;
+    statics = mymin(l_statics, r_statics);
+    step = (statics - 1) / IS_V_CNT;
+    if (step < 1) {
+        step = 1;
+    }
 
-    for (int i = 0; i <= cnt; i++) {
-        index = index + i * step;
+    for (i = 0; i <= IS_V_CNT; i++) {
+        index = i * step;
+        if (index >= statics) {
+            index = statics - 1;
+        }
         vx = (int)l_points[index][0] - (int)r_points[index][0];
         vy = (int)l_points[index][1] - (int)r_points[index][1];
         cur_dist = vx * vx + vy * vy;
-        if (distance == -1) {
-            distance = cur_dist;
+
+        if (i == 0) {
+            base = cur_dist;
+            continue;
         }
-        if (cur_dist >= 1.5 * distance) {
+        if (base > 0 && cur_dist >= 2 * base) {
             return 1;
-        } else {
-            return 0;
         }
     }
-    return -1;
+    return 0;
 }
 
 /* ---------------- 环岛状态（restate 3/4）防抖 ----------------
@@ -1111,98 +1224,78 @@ static int roundabout_exit_allowed(uint32_t now_ms)
     return elapsed >= (uint32_t)roundabout_hold_ms;
 }
 
+/**
+ * @brief 求"从 a1 转到 a2"的旋转量，并按大小 + 正负分类。
+ * @param[in] a1 起始方向角（度）
+ * @param[in] a2 目标方向角（度）
+ * @return 0 = 几乎没转（|旋转量| < 10°）
+ *         1 = 正转（逆时针）10° ~ 50°（不含 50°）
+ *         2 = 反转（顺时针）10° ~ 50°（不含 50°）
+ *         3 = 正转 50° ~ 110°（含 50°、110°）
+ *         4 = 反转 50° ~ 110°（含 50°、110°）
+ *         5 = 正转 > 110°
+ *         6 = 反转 > 110°
+ *         -1 = 错误（角度没有方向）
+ * @note  方向角是屏幕坐标下的 atan2(vy,vx)（0=向右、+90=向下），角度增大
+ *        是顺时针，所以旋转量 = angle_norm(a1 - a2)，取"最短那一圈"。
+ */
+int turn_type(int a1, int a2)
+{
+    int rot, mag, sign;
+
+    if (a1 == SEG_ANGLE_NONE || a2 == SEG_ANGLE_NONE) {
+        return -1;                      /* 没有方向：错误 */
+    }
+    rot = angle_norm(a1 - a2);          /* 逆时针为正、顺时针为负 */
+    if (rot > 180 || rot < -180) {
+        return -1;                      /* 超过半圈：错误 */
+    }
+    sign = (rot > 0) ? 1 : ((rot < 0) ? -1 : 0);
+    mag  = (rot < 0) ? -rot : rot;
+
+    if (mag < 10)   { return 0; }                       /* 几乎没转 */
+    if (mag < 50)   { return (sign > 0) ? 1 : 2; }      /* 10°~50° */
+    if (mag <= 110) { return (sign > 0) ? 3 : 4; }      /* 50°~110° */
+    return (sign > 0) ? 5 : 6;                          /* >110° */
+}
+
+/**
+ * restate 0:正常的线 1:十字路口 2: Y型 3: 环岛入口 4:环岛出口 5 Y的合并 6 识别到直角弯
+ * 新版用角度（turn_type）判元素；环岛 3/4 的退出仍带 100 ms / roundabout_hold_ms 防抖。
+ */
 void analyze_dir(void)
 {
-
-    if(restate ==  0)
+    if(restate == 0)
     {
-        // 这个基于车得正
-        if(l1 == r1 && ((r2 == (r1-2)%8 && l2 == (l1-2)%8) || (r2 == (r1+2)%8 && l2 == (l1+2)%8)))
-        {restate = 6;reflag = 6;return;}
-        if(l1 == r1 && l2 == (l1-2)%8 && r2 == (r1 + 2)%8)
-        {restate = 1;reflag = 1;return;}
-        if(l1 == r1 && l2 == (l1-1)%8 && r2 == (r1 + 1)%8)
-        {restate = 2;reflag = 2;return ;}
-        if(l1 == r1 && (l2 == (l1-3)%8 || l2 == (l1-4)%8) && r2 == -1)
-        {
-            // 给一个方向的控制
-            LR = 0;
-            roundabout_enter_ms = roundabout_now_ms();
-            restate = 3;reflag = 3;return;
-        }
-        if(l1 == r1 && (r2 == (r1+3)%8 || r2 == (r1+4)%8) && l2 == -1)
-        {
-            // 给一个方向的控制
-            LR = 1;
-            roundabout_enter_ms = roundabout_now_ms();
-            restate = 3;reflag = 3;return;
-        }
-        if(l1 == r1 && (l2 == (l1-3)%8 || l2 == (l1-4)%8) && (r2 == (r1+1)%8 || r2 == (r1+2)%8 ) )
-        {
-            // 给一个方向的控制
-            LR = 1;
-            roundabout_enter_ms = roundabout_now_ms();
-            restate = 4;reflag = 4;return;
-        }
-        if(l1 == r1 && (r2 == (r1+3)%8 || r2 == (r1+4)%8)&& (l2 == (l1-1)%8 || l2 == (l1-2)%8 ))
-        {
-            // 给一个方向的控制
-            LR = 0;
-            roundabout_enter_ms = roundabout_now_ms();
-            restate = 4;reflag = 4;return;
-        }
-        if(l1 == r1 && l2 == (l1-2)%8 && r2 == (r1+1)%8)
-        {
-            out_y_lr = 1;
-            restate = 5;reflag = 5;return;
-        }
-        if(l1 == r1 && l2 == (l1-1)%8 && r2 == (r1 + 2)%8)
-        {
-            out_y_lr = 0;
-            restate = 5;reflag = 5;return;
-        }
-        restate = 0;reflag = 0;
-        return;
+        if(turn_type(l1,r1) == 0 && ((turn_type(l1,l2) == 3 && turn_type(r1,r2) == 3) || (turn_type(l1,l2) == 4 && turn_type(r1,r2) == 4)))
+        {restate = 6;return;}
+        if(turn_type(l1,r1) == 0 && turn_type(l1,l2) == 3 && turn_type(r1,r2) == 4)
+        {restate = 1;return;}
+        if(turn_type(l1,r1) == 0 && turn_type(l1,l2) == 1 && turn_type(r1,r2) == 2)
+        {restate = 2;return;}
+        if(turn_type(l1,r1) == 0 && turn_type(l1,l2) == 5 && turn_type(r1,r2) == 0)
+        {LR = 0;roundabout_enter_ms = roundabout_now_ms();restate = 3;return;}
+        if(turn_type(l1,r1) == 0 && turn_type(l1,l2) == 0 && turn_type(r1,r2) == 6)
+        {LR = 1;roundabout_enter_ms = roundabout_now_ms();restate = 3;return;}
+        if(turn_type(l1,r1) == 0 && (turn_type(l1,l2) == 1 || turn_type(l1,l2) == 3) && turn_type(r1,r2) == 6)
+        {LR = 0;roundabout_enter_ms = roundabout_now_ms();restate = 4;return;}
+        if(turn_type(l1,r1) == 0 && turn_type(l1,l2) == 5 && (turn_type(r1,r2) == 2 || turn_type(r1,r2) == 4))
+        {LR = 1;roundabout_enter_ms = roundabout_now_ms();restate = 4;return;}
+        if(turn_type(l1,r1) == 0 && turn_type(l1,l2) == 1 && (turn_type(r1,r2) == 4 || turn_type(r1,r2) == 6))
+        {out_y_lr = 0;restate = 5;return;}
+        if(turn_type(l1,r1) == 0 && (turn_type(l1,l2) == 3 || turn_type(l1,l2) == 5) && turn_type(r1,r2) == 2)
+        {out_y_lr = 1;restate = 5;return;}
     }
-    if(restate == 1)
+    if(restate == 1 || restate == 2 || restate == 5 || restate == 6)
     {
-        if(l1 == r1 && l2==r2)
-        {restate = 0;reflag = 0;return;}
-        restate = 1;reflag = 1;return ;
+        if(turn_type(l1,r1) == 0 && turn_type(l2,r2) == 0)
+        {restate = 0;return;}
     }
-    if(restate == 2)
+    if(restate == 3 || restate == 4)
     {
-        if(l1 == r1 && l2==r2)
-        {restate = 0;reflag = 0;return;}
-        restate = 2;reflag = 2;return ;
-    }
-    if(restate == 3)
-    {
-        if(l1 == r1 && r2 ==l2 && is_v() == 0 &&
+        if(turn_type(l1,r1) == 0 && turn_type(l2,r2) == 0 && is_v() == 0 &&
            roundabout_exit_allowed(roundabout_now_ms()))
-        {restate = 0;reflag = 0;return;}
-        restate = 3;reflag = 3;return ;
-    }
-    if(restate == 4)
-    {
-        if(l1 == r1  && r2==l2 && is_v() == 0 &&
-           roundabout_exit_allowed(roundabout_now_ms()))
-        {restate = 0;reflag = 0;return;}
-        restate = 4;reflag = 4;return ;
-    }
-    if(restate == 5)
-    {
-        if(l1 == r1 && l2==r2)
-        {restate = 0;reflag = 0;return;}
-        restate = 5;reflag = 5;return;
-    }
-    if(restate == 6)
-    {
-        if(l1 == r1 && ((l_first_bend_y>=SCUT_IMAGE_H/6 && r_first_bend_y >= SCUT_IMAGE_H/6) || (l_first_bend_y == -1 && r_first_bend_y == -1)))
-        {
-            restate = 0;reflag = 0;return;
-        }
-        restate = 6;reflag = 6;
+        {restate = 0;return;}
     }
 }
 
@@ -1411,10 +1504,11 @@ void fill_none_dir(void)
 int Y_lr = 0;
 
 /* 第一次进入 restate=2（左 Y）时记下基准时间；之后每次重新进入 restate=2，
- * 若距基准时间超过 Y_FLIP_MS，就把传给 fill_Y_dir() 的 Y_lr 取反
- * （0<->1），并把基准时间改成现在；没超过 10 s 时 Y_lr 保持不变。
+ * 若距基准时间超过 y_flip_gap_ms（默认 30 s，Flash 可调），就把传给
+ * fill_Y_dir() 的 Y_lr 取反（0<->1），并把基准时间改成现在；
+ * 30 s 内的进入不翻转，Y_lr 保持不变。
  * 时间用帧时间 capture_ms，uint32 相减可安全跨过回绕。 */
-#define Y_FLIP_MS 10000u
+uint32_t y_flip_gap_ms = 30000u;        /* 两次方向翻转之间的最小间隔（ms），Flash 可调 */
 static uint32_t y_ref_ms = 0;           /* 计时基准（帧时间 ms） */
 static int y_timed = 0;                 /* 是否已经记过第一次进入的时间 */
 static int last_restate = 0;            /* 上一帧的 restate，用于判断"进入" */
@@ -1426,7 +1520,7 @@ static void y_enter(uint32_t now_ms)
         y_ref_ms = now_ms;
         return;
     }
-    if ((uint32_t)(now_ms - y_ref_ms) > Y_FLIP_MS) {
+    if ((uint32_t)(now_ms - y_ref_ms) > y_flip_gap_ms) {
         Y_lr = (Y_lr == 0) ? 1 : 0;
         y_ref_ms = now_ms;
     }
@@ -1440,7 +1534,7 @@ void update_dir_info(void)
     }
     if(restate == 1)
     {
-        fill_crossing_dir(Offset_y);
+        fill_crossing_dir(Offset_y_crossing);
     }
     if(restate == 2)
     {
@@ -1720,10 +1814,10 @@ bool team_vision_points(const FrameView *frame, int preview_px, TeamPixel points
             get_line_seg_dir(0);
             get_line_seg_dir_filt(0);
             get_line_seg_dir_compact(2);
-            l1 = l_seg_dir_pack[0];
-            r1 = r_seg_dir_pack[0];
-            l2 = l_seg_dir_pack[1];
-            r2 = r_seg_dir_pack[1];
+            l1 = l_seg_angle_pack[0];
+            r1 = r_seg_angle_pack[0];
+            l2 = l_seg_angle_pack[1];
+            r2 = r_seg_angle_pack[1];
             analyze_dir();
             if (restate == 2 && last_restate != 2) {
                 /* 进入左 Y：第一次开始计时，之后每次进入比较距基准是否超过 10 s */

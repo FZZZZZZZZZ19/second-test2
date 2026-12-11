@@ -39,6 +39,8 @@ bool team_vision_step(const FrameView *frame, const AppParam *params, uint32_t s
     roundabout_hold_ms = (int)(params->roundabout_hold_ms + .5f);
     if (roundabout_hold_ms < 0)
         roundabout_hold_ms = 0;
+    y_flip_gap_ms = (params->y_flip_gap_s > 0)
+        ? (uint32_t)(params->y_flip_gap_s * 1000.0f + .5f) : 0u;
     out->frame_id = frame->frame_id;
     out->capture_ms = frame->capture_ms;
     TeamPixel points[3], near_mid;

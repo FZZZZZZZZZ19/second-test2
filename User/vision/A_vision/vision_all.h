@@ -10,6 +10,8 @@ typedef struct { int x, y; } TeamPixel;
 extern int roundabout_hold_ms;
 /* 主找线搜索中心列（像素）：team_vision_step() 每帧从参数 vision_center_px 写入。 */
 extern int MCenter;
+/* 进 Y 后方向翻转的最小间隔（毫秒）：team_vision_step() 从参数 y_flip_gap_s 写入。 */
+extern uint32_t y_flip_gap_ms;
 
 /* 视觉 -> 电控：每帧返回 final_line 的前 TEAM_VISION_LINE_POINTS 个点，
  * 点数不足时返回实际个数（最多 100 个），不补无效点。 */

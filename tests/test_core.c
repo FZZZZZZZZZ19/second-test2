@@ -147,27 +147,36 @@ int main(void) {
     assert(q.aim_base_m == p.aim_base_m && q.lat_accel_mps2 == p.lat_accel_mps2);
     put32(rec + 12, 54u); put32(rec + 248, app_crc32(rec, 248));
     assert(!param_decode(rec, &q, &seq)); /* wrong float count */
-    /* Schema 26 (this branch and the image-transfer branch share it): a schema 25 record lacks yaw_kd,
-     * a schema 22 record lacks all four trailing fields; both load and take defaults for the missing ones. */
+    /* Schema 27 appends y_flip_gap_s; schema 26/25/22 records still load and take defaults
+     * for the fields they do not carry. */
     param_defaults(&p);
     p.turn_boost = .25f; p.yaw_kd = .4f; p.img_period_s = 7; p.remote_duty = .4f;
+    p.y_flip_gap_s = 45;
     assert(param_encode(&p, 15, rec) && param_decode(rec, &q, &seq) && seq == 15);
-    assert(q.turn_boost == .25f && q.yaw_kd == .4f && memcmp(&p, &q, sizeof p) == 0);
+    assert(q.turn_boost == .25f && q.yaw_kd == .4f && q.y_flip_gap_s == 45 && memcmp(&p, &q, sizeof p) == 0);
+    uint8_t old26[APP_PARAM_RECORD_BYTES];
+    memcpy(old26, rec, sizeof old26);
+    put32(old26 + 4, 26); put32(old26 + 12, 42);
+    memset(old26 + 32 + 42 * 4, 0xff, 4);
+    put32(old26 + 248, app_crc32(old26, 248));
+    assert(param_decode(old26, &q, &seq) && q.yaw_kd == .4f);
+    assert(q.y_flip_gap_s == 30.0f);
     uint8_t old25[APP_PARAM_RECORD_BYTES];
     memcpy(old25, rec, sizeof old25);
     put32(old25 + 4, 25); put32(old25 + 12, 41);
     memset(old25 + 32 + 41 * 4, 0xff, 4);
     put32(old25 + 248, app_crc32(old25, 248));
     assert(param_decode(old25, &q, &seq) && q.turn_boost == .25f);
-    assert(q.yaw_kd == APP_YAW_KD_DEFAULT);
+    assert(q.yaw_kd == APP_YAW_KD_DEFAULT && q.y_flip_gap_s == 30.0f);
     uint8_t old22[APP_PARAM_RECORD_BYTES];
     memcpy(old22, rec, sizeof old22);
     put32(old22 + 4, 22); put32(old22 + 12, 38);
-    memset(old22 + 32 + 38 * 4, 0xff, 16);
+    memset(old22 + 32 + 38 * 4, 0xff, 20);
     put32(old22 + 248, app_crc32(old22, 248));
     assert(param_decode(old22, &q, &seq));
     assert(q.turn_boost == APP_TURN_BOOST_DEFAULT && q.yaw_kd == APP_YAW_KD_DEFAULT);
     assert(q.img_period_s == APP_IMG_PERIOD_DEFAULT_S && q.remote_duty == APP_REMOTE_DUTY_DEFAULT);
-    puts("PASS: counter/CRC, schema 26 round trip, schema 25/22/21 load, validation, schema 17 migration");
+    assert(q.y_flip_gap_s == 30.0f);
+    puts("PASS: counter/CRC, schema 27 round trip, schema 26/25/22/21 load, validation, schema 17 migration");
     return 0;
 }
