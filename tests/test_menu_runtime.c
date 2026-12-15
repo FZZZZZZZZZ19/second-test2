@@ -187,11 +187,18 @@ int main(void) {
     assert(output.targets.left_mps <= APP_MAX_SPEED_MPS + 1e-4f && output.targets.left_mps > 4.9f);
     follow(300, 0, 1.0f);
 
-    /* A hard turn at a low planned speed: the inner wheel stops (never reverses), the outer one speeds up. */
+    /* 内轮反转关掉时（inner_reverse = 0）：内轮停，外轮加码。 */
+    g_app_param.inner_reverse = 0;
     follow(300, 20.0f, .4f);
     assert(output.targets.right_mps == 0 && output.targets.left_mps > .4f);
     assert(output.targets.left_mps <= g_app_param.speed_max_mps * APP_TURN_OUTER_RATIO + 1e-4f);
     assert(fabsf(output.targets.model_v_mps - .5f * output.targets.left_mps) < 1e-4f && output.duty[1] >= 0);
+    /* 打开内轮反转：内轮反向（占空比为负），外轮不再被推到那么高。 */
+    g_app_param.inner_reverse = APP_INNER_REVERSE_DEFAULT;
+    follow(300, 20.0f, .4f);
+    assert(output.targets.right_mps < 0 && output.targets.left_mps > .4f);
+    assert(output.duty[1] < 0);
+    assert(output.targets.left_mps < g_app_param.speed_max_mps * APP_TURN_OUTER_RATIO);
     follow(300, 0, 1.0f);
     assert(fabsf(output.targets.left_mps - 1) < .01f && fabsf(output.targets.right_mps - 1) < .01f);
     follow(200, -3.0f, 1.0f);

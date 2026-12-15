@@ -20,6 +20,18 @@ int main(void) {
     assert(!speed_pi_step(&pi, -1, 0, dt, .2f, .4f, .1f, .2f, .25f, &duty)); /* no negative targets */
     assert(!speed_pi_step(&pi, 1, 0, 0, .2f, .4f, .1f, .2f, .25f, &duty));   /* bad dt */
 
+    /* Signed PI: a negative target (inner wheel reversing) gives a negative duty. */
+    SpeedPiState rev = {0};
+    float rduty = 1;
+    assert(speed_pi_step_signed(&rev, -.4f, 0, dt, .2f, .4f, .1f, .2f, .25f, &rduty));
+    assert(rduty < 0 && rduty >= -.25f);
+    for (int i = 0; i < 2000; i++)
+        assert(speed_pi_step_signed(&rev, -.4f, 0, dt, .2f, .4f, .1f, .2f, .25f, &rduty));
+    assert(fabsf(rduty + .25f) < 1e-3f);               /* saturated in reverse */
+    rev = (SpeedPiState){0};
+    assert(speed_pi_step_signed(&rev, -.4f, -.4f, dt, .2f, .4f, .1f, .2f, .25f, &rduty));
+    assert(fabsf(rduty - (-.04f)) < 1e-5f);            /* at target: only feedforward */
+
     /* Reverse braking: only for a wheel clearly faster than its target and clearly moving. */
     assert(speed_brake_duty(.5f, .55f, .3f) == 0);     /* inside the dead band */
     assert(speed_brake_duty(.5f, 1.15f, 0) == 0);      /* feature off */
@@ -32,6 +44,7 @@ int main(void) {
     MotionPlanState s = {0};
     SideTargets t;
     float b = param_track(&p);
+    p.inner_reverse = 0;   /* 先验证老行为：内轮停、外轮补 */
     for (int i = 0; i < 2000; i++)
         assert(motion_plan_step(&s, &p, 1.0f, 0, dt, &t));
     assert(fabsf(t.left_mps - 1) < 1e-4f && fabsf(t.right_mps - 1) < 1e-4f && !t.limited);
@@ -56,6 +69,20 @@ int main(void) {
     for (int i = 0; i < 400; i++)
         assert(motion_plan_step(&pv, &p, .4f, 5.0f, dt, &t));
     assert(t.left_mps == 0 && fabsf(t.right_mps - 5.0f * b) < 1e-4f && fabsf(t.model_omega_radps - 5.0f) < 1e-3f);
+    /* 内轮反转：允许内轮反向到 -inner_reverse*外轮，外轮保持几何值不再加码。 */
+    {
+        MotionPlanState rv = {0};
+        p.speed_max_mps = 1.0f;
+        p.inner_reverse = .35f;
+        for (int i = 0; i < 400; i++)
+            assert(motion_plan_step(&rv, &p, .4f, 50.0f, dt, &t));
+        assert(t.left_mps < 0 && t.right_mps > .4f);
+        assert(t.left_mps >= -.35f * t.right_mps - 1e-4f);
+        assert(fabsf(t.model_omega_radps - rv.omega) < 1e-3f);   /* 转角速率与请求一致 */
+        assert(t.right_mps < rv.omega * b - 1e-3f);              /* 外轮不再被推到 w*b */
+        assert(fabsf(.5f * (t.left_mps + t.right_mps) - .4f) < 1e-3f);
+        p.inner_reverse = 0;
+    }
     /* Back to straight: the speed returns to v, not to the pivot's wheel average. */
     for (int i = 0; i < 400; i++)
         assert(motion_plan_step(&pv, &p, .4f, 0, dt, &t));

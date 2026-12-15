@@ -25,14 +25,30 @@ bool motion_plan_step(MotionPlanState *s, const AppParam *p, float speed, float 
         w = 0;
     }
     float l = v - w * b * .5f, r = v + w * b * .5f;
-    if (l < 0) { r -= l; l = 0; }
-    if (r < 0) { l -= r; r = 0; }
-    float peak = fmaxf(l, r),
+    /* 内轮反转：老行为是内轮到 0 就把差值加到外轮上（外轮被推到很高、容易漂、转角偏大）。
+     * inner_reverse > 0 时允许内轮反向到 -inner_reverse * 外轮，外轮保持几何解不再加码；
+     * 0 保持老行为。 */
+    float rev = p->inner_reverse;
+    if (l < 0 && r > 0) {
+        if (rev <= 0) { r -= l; l = 0; }
+        else {
+            float floor_l = -rev * r;
+            if (l < floor_l) l = floor_l;
+        }
+    }
+    if (r < 0 && l > 0) {
+        if (rev <= 0) { l -= r; r = 0; }
+        else {
+            float floor_r = -rev * l;
+            if (r < floor_r) r = floor_r;
+        }
+    }
+    float peak = fmaxf(fabsf(l), fabsf(r)),
           scale = peak > APP_MAX_SPEED_MPS ? APP_MAX_SPEED_MPS / peak : 1;
     l *= scale;
     r *= scale;
-    s->left = fmaxf(0, l);
-    s->right = fmaxf(0, r);
+    s->left = l;
+    s->right = r;
     s->omega = w;
     s->speed = v;
     out->left_mps = s->left;
