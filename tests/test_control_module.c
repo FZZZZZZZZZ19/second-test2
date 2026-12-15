@@ -69,6 +69,27 @@ int main(void) {
     for (int i = 0; i < 400; i++)
         assert(motion_plan_step(&pv, &p, .4f, 5.0f, dt, &t));
     assert(t.left_mps == 0 && fabsf(t.right_mps - 5.0f * b) < 1e-4f && fabsf(t.model_omega_radps - 5.0f) < 1e-3f);
+    /* 外轮速度抑制：outer_max 把外轮目标压到 outer_max*speed_max，内轮按同一转角速率往下压
+     * （不超过 inner_reverse 的反转下限）。 */
+    {
+        MotionPlanState ov = {0};
+        p.speed_max_mps = 1.0f;
+        p.inner_reverse = .35f;
+        p.outer_max = .8f;                       /* 外轮最多 0.8 m/s */
+        for (int i = 0; i < 400; i++)
+            assert(motion_plan_step(&ov, &p, .4f, 50.0f, dt, &t));
+        assert(fabsf(t.right_mps - .8f) < 1e-4f);              /* 外轮被削到上限 */
+        assert(t.limited);                                     /* 规划被限制，yaw 环不积分 */
+        assert(t.left_mps >= -.35f * t.right_mps - 1e-4f);     /* 内轮不低于反转下限 */
+        assert(t.left_mps < 0);                                /* 仍在内轮反转 */
+        /* 温和弯：外轮未超限时完全不受影响 */
+        MotionPlanState ov2 = {0};
+        for (int i = 0; i < 400; i++)
+            assert(motion_plan_step(&ov2, &p, .4f, 1.5f, dt, &t));
+        assert(!t.limited && fabsf(t.model_omega_radps - 1.5f) < 1e-3f);
+        p.outer_max = APP_OUTER_MAX_DEFAULT;
+    }
+
     /* 内轮反转：允许内轮反向到 -inner_reverse*外轮，外轮保持几何值不再加码。 */
     {
         MotionPlanState rv = {0};

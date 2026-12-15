@@ -43,6 +43,30 @@ bool motion_plan_step(MotionPlanState *s, const AppParam *p, float speed, float 
             if (r < floor_r) r = floor_r;
         }
     }
+    /* 外轮速度抑制：外轮目标不超过 outer_max * speed_max_mps（直行时至少保持 v，不受影响）。
+     * 超限时削掉外轮，再按同样的目标转角速率把内轮往下压；内轮压到反转下限为止，
+     * 压不动时实际转角速率由外轮上限决定。 */
+    bool outer_capped = false;
+    float outer_cap = fmaxf(v, p->outer_max * p->speed_max_mps);
+    if (w > 0 && r > outer_cap) {
+        r = outer_cap;
+        l = r - w * b;
+        outer_capped = true;
+    } else if (w < 0 && l > outer_cap) {
+        l = outer_cap;
+        r = l + w * b;
+        outer_capped = true;
+    }
+    if (outer_capped) {
+        if (l < 0 && r > 0) {
+            float floor_l = rev > 0 ? -rev * r : 0;
+            if (l < floor_l) l = floor_l;
+        }
+        if (r < 0 && l > 0) {
+            float floor_r = rev > 0 ? -rev * l : 0;
+            if (r < floor_r) r = floor_r;
+        }
+    }
     float peak = fmaxf(fabsf(l), fabsf(r)),
           scale = peak > APP_MAX_SPEED_MPS ? APP_MAX_SPEED_MPS / peak : 1;
     l *= scale;
@@ -55,6 +79,6 @@ bool motion_plan_step(MotionPlanState *s, const AppParam *p, float speed, float 
     out->right_mps = s->right;
     out->model_v_mps = (s->left + s->right) * .5f;
     out->model_omega_radps = (s->right - s->left) / b;
-    out->limited = fabsf(w - omega) > 1e-4f || scale < 1;
+    out->limited = fabsf(w - omega) > 1e-4f || scale < 1 || outer_capped;
     return isfinite(s->left) && isfinite(s->right);
 }

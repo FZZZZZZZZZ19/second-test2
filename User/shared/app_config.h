@@ -1,6 +1,6 @@
 #ifndef APP_CONFIG_H
 #define APP_CONFIG_H
-#define APP_VERSION "2.1.1"
+#define APP_VERSION "2.1.2"
 /* Gyro (optional yaw-rate inner loop, off by default). */
 #define APP_GYRO_PERIOD_MS 5u
 #define APP_GYRO_TIMEOUT_MS 50u
@@ -20,7 +20,10 @@
 #define APP_TURN_BOOST_DEFAULT 0.6f /* default of the adjustable turn boost: turning speed as a share of max speed */
 #define APP_YAW_KD_DEFAULT 0.0f       /* yaw-loop derivative gain (lead on the rate error), off by default */
 #define APP_YAW_KD_MAX 2.0f
-#define APP_INNER_REVERSE_DEFAULT 0.35f /* 内轮最多反向到外轮的多少倍；0 = 老行为（内轮停、外轮补） */
+#define APP_INNER_REVERSE_DEFAULT 0.35f
+#define APP_OUTER_MAX_DEFAULT 2.0f  /* 外轮最高速度（× 最大速度）；最大几何值 1.75，2.0 相当于不抑制，直行不受影响 */
+#define APP_OUTER_MAX_MIN 0.2f
+#define APP_OUTER_MAX_MAX 2.0f /* 内轮最多反向到外轮的多少倍；0 = 老行为（内轮停、外轮补） */
 #define APP_YAW_D_TAU_S 0.020f        /* low-pass on the error derivative */
 #define APP_YAW_D_MAX_RADPS2 200.0f   /* the derivative itself is clamped before the gain */
 #define APP_IMG_PERIOD_DEFAULT_S 4.0f /* carried for record compatibility; no picture transfer on this branch */

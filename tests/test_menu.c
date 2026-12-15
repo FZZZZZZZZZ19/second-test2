@@ -70,7 +70,7 @@ int main(void) {
     assert(!strcmp(menu_label(&m, 0), "drive") && !strcmp(menu_label(&m, 3), "camera calib") &&
            !strcmp(menu_label(&m, 4), "save to flash") && !strcmp(menu_label(&m, 5), "back"));
     pick(&m, "drive"); way(&m, 1);
-    assert(m.page == MENU_DRIVE && menu_count(&m) == 14 && !strcmp(menu_label(&m, 13), "back"));
+    assert(m.page == MENU_DRIVE && menu_count(&m) == 15 && !strcmp(menu_label(&m, 14), "back"));
     assert(!strcmp(menu_label(&m, 0), "aim base m") && !strcmp(menu_label(&m, 8), "brake duty") &&
            !strcmp(menu_label(&m, 9), "steer Kd s") && !strcmp(menu_label(&m, 10), "recenter 0..1") &&
            !strcmp(menu_label(&m, 11), "turn boost 0..1"));
@@ -81,6 +81,9 @@ int main(void) {
     assert(edit_field(&m, &p, "inner reverse 0..1", "0.5") && fabsf(p.inner_reverse - .5f) < 1e-6f);
     assert(!edit_field(&m, &p, "inner reverse 0..1", "1.5") && fabsf(p.inner_reverse - .5f) < 1e-6f);
     p.inner_reverse = APP_INNER_REVERSE_DEFAULT;
+    assert(edit_field(&m, &p, "outer max x", "0.8") && fabsf(p.outer_max - .8f) < 1e-6f);
+    assert(!edit_field(&m, &p, "outer max x", "2.5") && fabsf(p.outer_max - .8f) < 1e-6f);
+    p.outer_max = APP_OUTER_MAX_DEFAULT;
     assert(edit_field(&m, &p, "turn boost 0..1", "0") && p.turn_boost == 0);
     assert(!edit_field(&m, &p, "turn boost 0..1", "1.5") && p.turn_boost == 0);
     assert(edit_field(&m, &p, "turn boost 0..1", "0.6"));
