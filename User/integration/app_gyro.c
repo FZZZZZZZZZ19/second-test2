@@ -18,6 +18,13 @@ void app_gyro_init(void) {
 void app_gyro_zero_angle(void) {
     estimator.angle_rad = 0;
 }
+/* 重新标定：清掉上一次的零偏估计，从来 800 个样本重新开始（静止时由 app_gyro_poll 慢慢收集）。 */
+void app_gyro_recalibrate(void) {
+    estimator = (GyroEstimator){0};
+    app_control_publish_gyro(&(GyroMeasurement){
+        .status = device_ok ? GYRO_CALIBRATING : GYRO_ERROR, .read_max_us = read_max_us
+    });
+}
 
 void app_gyro_poll(const ControlSnapshot *s) {
     uint32_t now = board_time_ms();

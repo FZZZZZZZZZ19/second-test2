@@ -13,6 +13,9 @@ static MenuModel menu;
 static MenuPage drawn_page;
 static uint32_t last_screen, last_image, last_vofa;
 static bool vofa_enabled, tune_active;
+/* 每次发车前自动重标定：等标定完成后自动发车 */
+static bool start_pending, cal_seen;
+static MenuPage start_parent;
 static VisionElementDebug tune_element;
 static uint32_t tune_request_session;
 static char message[27] = "U/D OK; K1 back";
@@ -45,6 +48,7 @@ static void draw_tune_element(const ControlSnapshot *s) {
 static void note(const char *text) { snprintf(message, sizeof message, "%.26s", text); }
 static void stop_all(const ControlSnapshot *s) {
     vofa_enabled = false; tune_active = false;
+    start_pending = false;
     app_exchange_request(s->mode == RUN_FAULT ? REQ_RESET : REQ_HALT);
     (void)camera_frame_set_running(false);
     note("motor+camera stopped");
@@ -81,8 +85,14 @@ static void action(MenuAction a, const ControlSnapshot *s) {
     case MENU_TRACK_TUNE:
         tune_element = (VisionElementDebug){0};
         if (s->mode != RUN_STATIC_DEBUG) { note("stop first"); break; }
-        if ((g_app_param.flags & APP_FLAG_GYRO_LOOP) && s->gyro.status != GYRO_READY) {
-            note("gyro not ready"); break;
+        if (g_app_param.flags & APP_FLAG_GYRO_LOOP) {
+            /* 陀螺仪打开时每次发车都重新标定到 800 个样本，标定完自动发车。 */
+            app_gyro_recalibrate();
+            start_pending = true;
+            cal_seen = false;
+            start_parent = menu.parent;
+            note("gyro cal...");
+            break;
         }
         if (!camera_frame_set_running(true)) { note("camera failed"); break; }
         app_control_camera_ready(true);
@@ -269,6 +279,31 @@ void debug_view_poll(const ControlSnapshot *s) {
         }
     }
     action(a, s);
+    /* 等陀螺仪标定完成：看到了 CALIBRATING 之后的 READY 才发车，避免拿旧的 READY 状态直接开。 */
+    if (start_pending) {
+        if (s->mode != RUN_STATIC_DEBUG) {
+            start_pending = false;
+        } else if (s->gyro.status == GYRO_CALIBRATING) {
+            cal_seen = true;
+            char t[24];
+            snprintf(t, sizeof t, "gyro cal %u/%u", (unsigned)s->gyro.calibration_samples, APP_GYRO_CAL_SAMPLES);
+            note(t);
+        } else if (s->gyro.status == GYRO_ERROR) {
+            start_pending = false;
+            note("gyro error");
+        } else if (cal_seen && s->gyro.status == GYRO_READY) {
+            start_pending = false;
+            if (!camera_frame_set_running(true)) { note("camera failed"); }
+            else {
+                app_control_camera_ready(true);
+                app_exchange_request(start_parent == MENU_MAIN ? REQ_TRACK_START : REQ_TRACK_TUNE);
+                tune_active = true;
+                last_image = now - TUNE_PREVIEW_PERIOD_MS;
+                tune_request_session = s->session_id;
+                note("wait for track");
+            }
+        }
+    }
     /* VOFA also streams while a start / track tune run is following the path: target vs measured wheel
      * speed shows whether jitter comes from the command (targets) or from the wheel loop (measured). */
     bool stream = vofa_enabled || (tune_active && s->mode == RUN_TUNE_RUNNING);

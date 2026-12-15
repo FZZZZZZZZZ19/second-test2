@@ -13,6 +13,7 @@ void app_control_publish_gyro(const GyroMeasurement *measurement);
 void app_gyro_init(void);
 void app_gyro_poll(const ControlSnapshot *s);
 void app_gyro_zero_angle(void);
+void app_gyro_recalibrate(void);
 void app_exchange_publish_motion(const MotionRequest *r);
 void app_exchange_read_motion(MotionRequest *r);
 void app_exchange_publish_control(const ControlSnapshot *s);

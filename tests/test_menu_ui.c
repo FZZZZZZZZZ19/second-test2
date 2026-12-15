@@ -32,6 +32,7 @@ void app_exchange_read_control(ControlSnapshot *out) { *out=s; }
 void app_control_init(void) {}
 void app_control_camera_ready(bool ok) { (void)ok; }
 void app_gyro_zero_angle(void) { gyro_resets++; }
+unsigned gyro_recal; void app_gyro_recalibrate(void) { gyro_recal++; }
 bool side_encoder_init(void) { return true; }
 void motor_brake_zero(void) {}
 bool param_store_save(const AppParam *p) { assert(maintenance_save_check(&s,p)==MAINT_OK); saves++; return save_ok && param_encode(p,saves,record); }
@@ -239,6 +240,19 @@ int main(void) {
     hold(); assert(gyro_resets==1);
     back(); click(); hold(); /* gyro sign */
     assert(param_decode(record,&loaded,&sequence) && (loaded.flags & APP_FLAG_GYRO_INVERT));
+    /* 陀螺仪打开后按 start：先重新标定，标定完成（CALIBRATING -> READY）才自动发车。 */
+    back(); s.mode=RUN_STATIC_DEBUG; s.session_id++; s.gyro.status=GYRO_READY; poll(100);
+    way(5); way(5); /* control -> start (main, cursor back to 0) */
+    requests=0; capture=false;
+    unsigned recals=gyro_recal;
+    hold();
+    assert(gyro_recal==recals+1);            /* 按了 start 就触发一轮重新标定 */
+    assert(!capture && requests==0);         /* 标定没完成不会发车 */
+    s.gyro.status=GYRO_CALIBRATING; s.gyro.calibration_samples=100; poll(100);
+    assert(!capture && requests==0);
+    s.gyro.status=GYRO_READY; s.gyro.calibration_samples=APP_GYRO_CAL_SAMPLES; poll(100);
+    assert(capture && requests==REQ_TRACK_START);
+    back();
     puts("PASS: real UI start and track tune, frame pause/resume, save/reload, VOFA guard/start/stop, render bounds");
     return 0;
 }
