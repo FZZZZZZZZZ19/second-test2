@@ -53,6 +53,11 @@ int main(void) {
     assert(menu_key(&m, 4, 10) == MENU_NONE);
     menu_key(&m, 7, 25); menu_key(&m, 7, 70); assert(m.selected == 0); /* contact bounce is ignored */
     way(&m, 3); assert(m.page == MENU_MAIN && m.selected == 0);       /* back on the main page does nothing */
+    /* KEY2 (code 0) is a second back key: same effect as KEY1 (code 3). */
+    m.selected = 1;
+    way(&m, 1); assert(m.page == MENU_PARA);                            /* center enters para */
+    way(&m, 0); assert(m.page == MENU_MAIN);                            /* KEY2 goes back */
+    m.selected = 0;
     way(&m, 5); assert(m.selected == 2);                                /* up wraps */
     way(&m, 4); assert(m.selected == 0);
     way(&m, 4); assert(m.selected == 1);
