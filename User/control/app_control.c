@@ -99,22 +99,39 @@ static bool drive_wheels(float dt, float speed, float omega, float boost) {
         return false;
     /* Extra speed on both wheels, added after the ramp so it appears and disappears at once and the planned
      * common speed (plan.speed) is untouched. */
-    const float target[SIDE_COUNT] = {fminf(plan.left + boost, APP_MAX_SPEED_MPS),
-                                      fminf(plan.right + boost, APP_MAX_SPEED_MPS)};
+    const float target[SIDE_COUNT] = {
+        plan.left >= 0 ? fminf(plan.left + boost, APP_MAX_SPEED_MPS) : plan.left,
+        plan.right >= 0 ? fminf(plan.right + boost, APP_MAX_SPEED_MPS) : plan.right};
     status.targets.left_mps = target[0];
     status.targets.right_mps = target[1];
     status.targets.model_v_mps += boost;
     const float kff[SIDE_COUNT] = {g_app_param.ff_left, g_app_param.ff_right};
     float brake[SIDE_COUNT] = {0, 0};
     for (unsigned i = 0; i < SIDE_COUNT; i++) {
-        if (!speed_pi_step(&pi[i], target[i], status.feedback.speed_mps[i], dt,
-                           g_app_param.speed_kp, g_app_param.speed_ki, kff[i],
-                           g_app_param.integral_limit, g_app_param.duty_limit, &status.duty[i]))
-            return false;
-        brake[i] = speed_brake_duty(target[i], status.feedback.speed_mps[i], g_app_param.brake_duty);
-        if (brake[i] > 0) {
-            pi[i].integral = 0;
-            status.duty[i] = -brake[i];
+        if (target[i] >= 0) {
+            if (!speed_pi_step(&pi[i], target[i], status.feedback.speed_mps[i], dt,
+                               g_app_param.speed_kp, g_app_param.speed_ki, kff[i],
+                               g_app_param.integral_limit, g_app_param.duty_limit, &status.duty[i]))
+                return false;
+            brake[i] = speed_brake_duty(target[i], status.feedback.speed_mps[i], g_app_param.brake_duty);
+            if (brake[i] > 0) {
+                pi[i].integral = 0;
+                status.duty[i] = -brake[i];
+            }
+        } else {
+            /* 内轮反转：带符号 PI，负占空比走电机桥反向。车还在往前滚时它先全力制动再倒转。 */
+            float d = 0;
+            if (!speed_pi_step_signed(&pi[i], target[i], status.feedback.speed_mps[i], dt,
+                                      g_app_param.speed_kp, g_app_param.speed_ki, kff[i],
+                                      g_app_param.integral_limit, g_app_param.duty_limit, &d))
+                return false;
+            if (d <= 0) {
+                brake[i] = -d;
+                status.duty[i] = -brake[i];
+            } else {
+                brake[i] = 0;
+                status.duty[i] = d;
+            }
         }
     }
     motor_apply(brake[0] > 0 ? 0 : status.duty[0], brake[1] > 0 ? 0 : status.duty[1], brake[0], brake[1]);

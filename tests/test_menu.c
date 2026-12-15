@@ -75,7 +75,7 @@ int main(void) {
     assert(!strcmp(menu_label(&m, 0), "drive") && !strcmp(menu_label(&m, 3), "camera calib") &&
            !strcmp(menu_label(&m, 4), "save to flash") && !strcmp(menu_label(&m, 5), "back"));
     pick(&m, "drive"); way(&m, 1);
-    assert(m.page == MENU_DRIVE && menu_count(&m) == 13 && !strcmp(menu_label(&m, 12), "back"));
+    assert(m.page == MENU_DRIVE && menu_count(&m) == 14 && !strcmp(menu_label(&m, 13), "back"));
     assert(!strcmp(menu_label(&m, 0), "aim base m") && !strcmp(menu_label(&m, 8), "brake duty") &&
            !strcmp(menu_label(&m, 9), "steer Kd s") && !strcmp(menu_label(&m, 10), "recenter 0..1") &&
            !strcmp(menu_label(&m, 11), "turn boost 0..1"));
@@ -88,6 +88,9 @@ int main(void) {
     assert(edit_field(&m, &p, "steer Kd s", "0.05") && fabsf(p.steer_kd_s - .05f) < 1e-6f);
     assert(!edit_field(&m, &p, "steer Kd s", "0.9") && fabsf(p.steer_kd_s - .05f) < 1e-6f);
     assert(edit_field(&m, &p, "recenter 0..1", "0.4") && fabsf(p.recenter_gain - .4f) < 1e-6f);
+    assert(edit_field(&m, &p, "inner reverse 0..1", "0.5") && fabsf(p.inner_reverse - .5f) < 1e-6f);
+    assert(!edit_field(&m, &p, "inner reverse 0..1", "1.5") && fabsf(p.inner_reverse - .5f) < 1e-6f);
+    p.inner_reverse = APP_INNER_REVERSE_DEFAULT;
     assert(!edit_field(&m, &p, "recenter 0..1", "1.5") && fabsf(p.recenter_gain - .4f) < 1e-6f);
     p.steer_kd_s = APP_STEER_KD_DEFAULT_S;
     p.recenter_gain = APP_RECENTER_DEFAULT;

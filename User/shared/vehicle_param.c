@@ -17,9 +17,11 @@ _Static_assert(PARAM_FLOAT_COUNT <= UINT8_MAX, "float count fits in one byte");
 /* Schema 24 appends remote_duty; 21-23 are still read. */
 /* Schema 25 appends turn_boost; 21-24 are still read (the new float takes its default). */
 /* Schema 26 appends yaw_kd; 21-25 are still read. */
-enum { PARAM_SCHEMA = 26, SCHEMA_25 = 25, SCHEMA_24 = 24, SCHEMA_23 = 23, SCHEMA_22 = 22, SCHEMA_21 = 21,
-       FLOATS_25 = 41, FLOATS_24 = 40, FLOATS_23 = 39, FLOATS_22 = 38, FLOATS_21 = 36, LEGACY_SCHEMA = 17 };
-_Static_assert(PARAM_FLOAT_COUNT == FLOATS_25 + 1, "schema 26 appends exactly one float");
+/* Schema 27 appends inner_reverse; 21-26 are still read. */
+enum { PARAM_SCHEMA = 27, SCHEMA_26 = 26, SCHEMA_25 = 25, SCHEMA_24 = 24, SCHEMA_23 = 23, SCHEMA_22 = 22,
+       SCHEMA_21 = 21, FLOATS_26 = 42, FLOATS_25 = 41, FLOATS_24 = 40, FLOATS_23 = 39, FLOATS_22 = 38,
+       FLOATS_21 = 36, LEGACY_SCHEMA = 17 };
+_Static_assert(PARAM_FLOAT_COUNT == FLOATS_26 + 1, "schema 27 appends exactly one float");
 void param_defaults(AppParam *p) {
     memset(p, 0, sizeof(*p));
     control_param_defaults(p);
@@ -77,6 +79,8 @@ static bool validate_param(const AppParam *p, bool allow_missing) {
     if (p->turn_boost < 0 || p->turn_boost > 1)
         return false;
     if (p->yaw_kd < 0 || p->yaw_kd > APP_YAW_KD_MAX)
+        return false;
+    if (p->inner_reverse < 0 || p->inner_reverse > 1)
         return false;
     if (p->flags & ~APP_FLAG_MASK)
         return false;
@@ -205,9 +209,10 @@ bool param_decode(const uint8_t in[APP_PARAM_RECORD_BYTES], AppParam *p, uint32_
     if (schema == LEGACY_SCHEMA) {
         if (!decode_legacy(in, &candidate))
             return false;
-    } else if (schema == PARAM_SCHEMA || schema == SCHEMA_25 || schema == SCHEMA_24 || schema == SCHEMA_23 ||
-               schema == SCHEMA_22 || schema == SCHEMA_21) {
+    } else if (schema == PARAM_SCHEMA || schema == SCHEMA_26 || schema == SCHEMA_25 || schema == SCHEMA_24 ||
+               schema == SCHEMA_23 || schema == SCHEMA_22 || schema == SCHEMA_21) {
         const unsigned stored = schema == PARAM_SCHEMA ? PARAM_FLOAT_COUNT :
+                                schema == SCHEMA_26 ? FLOATS_26 :
                                 schema == SCHEMA_25 ? FLOATS_25 :
                                 schema == SCHEMA_24 ? FLOATS_24 :
                                 schema == SCHEMA_23 ? FLOATS_23 :
