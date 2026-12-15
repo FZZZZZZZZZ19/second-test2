@@ -177,9 +177,11 @@ int main(void) {
 
     /* camera calibration: eight coefficients shown in scientific notation. */
     pick(&m, "camera calib"); way(&m, 1);
-    assert(m.page == MENU_CAMERA_CAL && menu_count(&m) == 12 && !strcmp(menu_label(&m, 7), "ground_h7"));
+    assert(m.page == MENU_CAMERA_CAL && menu_count(&m) == 15 && !strcmp(menu_label(&m, 7), "ground_h7"));
     assert(!strcmp(menu_label(&m, 8), "MCenter px") && !strcmp(menu_label(&m, 9), "round hold ms") &&
-           !strcmp(menu_label(&m, 10), "Y flip gap s") && !strcmp(menu_label(&m, 11), "back"));
+           !strcmp(menu_label(&m, 10), "Y flip gap s") && !strcmp(menu_label(&m, 11), "smooth win") &&
+           !strcmp(menu_label(&m, 12), "Opheim tol px") && !strcmp(menu_label(&m, 13), "Opheim max px") &&
+           !strcmp(menu_label(&m, 14), "back"));
     assert(edit_field(&m, &p, "ground_h7", "-0.000001") && fabsf(p.ground_h7 + 1e-6f) < 1e-12f);
     pick(&m, "ground_h7"); menu_confirm(&m);
     menu_value_text(&m, &p, text, sizeof text);
@@ -193,9 +195,15 @@ int main(void) {
     assert(edit_field(&m, &p, "MCenter px", "88") && p.vision_center_px == 88);
     assert(edit_field(&m, &p, "round hold ms", "750") && p.roundabout_hold_ms == 750);
     assert(edit_field(&m, &p, "Y flip gap s", "45") && p.y_flip_gap_s == 45);
+    assert(edit_field(&m, &p, "smooth win", "7") && p.final_smooth_win == 7);
+    assert(edit_field(&m, &p, "Opheim tol px", "3.5") && p.opheim_tol == 3.5f);
+    assert(edit_field(&m, &p, "Opheim max px", "25") && p.opheim_max_len == 25);
     assert(!edit_field(&m, &p, "MCenter px", "200"));
     assert(!edit_field(&m, &p, "round hold ms", "6000"));
     assert(!edit_field(&m, &p, "Y flip gap s", "700"));
+    assert(!edit_field(&m, &p, "smooth win", "30"));
+    assert(!edit_field(&m, &p, "Opheim tol px", "60"));
+    assert(!edit_field(&m, &p, "Opheim max px", "300"));
     way(&m, 3); /* camera calib -> para */
 
     /* save to flash and back. */

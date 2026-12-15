@@ -12,7 +12,8 @@ enum {
     F_STEER_KD, F_RECENTER, F_TURN_BOOST, F_INNER_REVERSE, F_OUTER_MAX,
     F_SPEED_KP, F_SPEED_KI, F_FF_LEFT, F_FF_RIGHT, F_DUTY_LIMIT, F_DEBUG_SPEED, F_TUNE_TIME, F_YAW_KP, F_YAW_KI, F_YAW_KD,
     F_TRACK, F_EFF_TRACK, F_DIA_LEFT, F_DIA_RIGHT, F_COUNTS_LEFT, F_COUNTS_RIGHT,
-    F_GROUND0, F_GROUND7 = F_GROUND0 + 7, F_VISION_CENTER, F_ROUND_HOLD, F_Y_FLIP_GAP, F_COUNT
+    F_GROUND0, F_GROUND7 = F_GROUND0 + 7, F_VISION_CENTER, F_ROUND_HOLD, F_Y_FLIP_GAP,
+    F_SMOOTH_WIN, F_OPHEIM_TOL, F_OPHEIM_MAX, F_COUNT
 };
 #define F(name, member, lo, hi) {name, offsetof(AppParam, member), lo, hi, 1}
 #define H(name, member, lo, hi) {name, offsetof(AppParam, member), lo, hi, 1000}
@@ -58,6 +59,9 @@ static const Field fields[F_COUNT] = {
     [F_VISION_CENTER] = F("MCenter px", vision_center_px, 0, APP_WIDTH - 1),
     [F_ROUND_HOLD] = F("round hold ms", roundabout_hold_ms, 0, 5000),
     [F_Y_FLIP_GAP] = F("Y flip gap s", y_flip_gap_s, 0, 600),
+    [F_SMOOTH_WIN] = F("smooth win", final_smooth_win, 0, 21),
+    [F_OPHEIM_TOL] = F("Opheim tol px", opheim_tol, 0, 50),
+    [F_OPHEIM_MAX] = F("Opheim max px", opheim_max_len, 0, 200),
 };
 #undef H
 static const char *const control_items[] = {"run 30","image","vofa","VOFA target m/s",

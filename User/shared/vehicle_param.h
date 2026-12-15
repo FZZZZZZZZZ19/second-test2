@@ -30,7 +30,8 @@
     X(ground_h4) X(ground_h5) X(ground_h6) X(ground_h7)                                            \
     X(steer_kd_s) X(recenter_gain)                                                                 \
     X(vision_center_px) X(roundabout_hold_ms)                                                      \
-    X(img_period_s) X(remote_duty) X(turn_boost) X(yaw_kd) X(y_flip_gap_s) X(inner_reverse) X(outer_max)
+    X(img_period_s) X(remote_duty) X(turn_boost) X(yaw_kd) X(y_flip_gap_s) X(inner_reverse) X(outer_max) \
+    X(final_smooth_win) X(opheim_tol) X(opheim_max_len)
 typedef struct {
 #define DECL_FIELD(n) float n;
     APP_FLOAT_FIELDS(DECL_FIELD)

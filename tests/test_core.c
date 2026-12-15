@@ -152,8 +152,11 @@ int main(void) {
     param_defaults(&p);
     p.turn_boost = .25f; p.yaw_kd = .4f; p.img_period_s = 7; p.remote_duty = .4f;
     p.y_flip_gap_s = 45;
+    p.final_smooth_win = 7; p.opheim_tol = 2.5f; p.opheim_max_len = 20;
     assert(param_encode(&p, 15, rec) && param_decode(rec, &q, &seq) && seq == 15);
-    assert(q.turn_boost == .25f && q.yaw_kd == .4f && q.y_flip_gap_s == 45 && memcmp(&p, &q, sizeof p) == 0);
+    assert(q.turn_boost == .25f && q.yaw_kd == .4f && q.y_flip_gap_s == 45 &&
+           q.final_smooth_win == 7 && q.opheim_tol == 2.5f && q.opheim_max_len == 20 &&
+           memcmp(&p, &q, sizeof p) == 0);
     uint8_t old26[APP_PARAM_RECORD_BYTES];
     memcpy(old26, rec, sizeof old26);
     put32(old26 + 4, 26); put32(old26 + 12, 42);
@@ -161,6 +164,13 @@ int main(void) {
     put32(old26 + 248, app_crc32(old26, 248));
     assert(param_decode(old26, &q, &seq) && q.yaw_kd == .4f);
     assert(q.y_flip_gap_s == 30.0f);
+    uint8_t old29[APP_PARAM_RECORD_BYTES];
+    memcpy(old29, rec, sizeof old29);
+    put32(old29 + 4, 29); put32(old29 + 12, 45);
+    memset(old29 + 32 + 45 * 4, 0xff, 12);
+    put32(old29 + 248, app_crc32(old29, 248));
+    assert(param_decode(old29, &q, &seq) && q.inner_reverse == APP_INNER_REVERSE_DEFAULT);
+    assert(q.final_smooth_win == 9 && q.opheim_tol == 4 && q.opheim_max_len == 30);
     uint8_t old25[APP_PARAM_RECORD_BYTES];
     memcpy(old25, rec, sizeof old25);
     put32(old25 + 4, 25); put32(old25 + 12, 41);
@@ -177,6 +187,6 @@ int main(void) {
     assert(q.turn_boost == APP_TURN_BOOST_DEFAULT && q.yaw_kd == APP_YAW_KD_DEFAULT);
     assert(q.img_period_s == APP_IMG_PERIOD_DEFAULT_S && q.remote_duty == APP_REMOTE_DUTY_DEFAULT);
     assert(q.y_flip_gap_s == 30.0f);
-    puts("PASS: counter/CRC, schema 27 round trip, schema 26/25/22/21 load, validation, schema 17 migration");
+    puts("PASS: counter/CRC, schema 30 round trip, schema 29/26/25/22/21 load, validation, schema 17 migration");
     return 0;
 }

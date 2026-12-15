@@ -41,6 +41,16 @@ bool team_vision_step(const FrameView *frame, const AppParam *params, uint32_t s
         roundabout_hold_ms = 0;
     y_flip_gap_ms = (params->y_flip_gap_s > 0)
         ? (uint32_t)(params->y_flip_gap_s * 1000.0f + .5f) : 0u;
+    /* final_line 平滑 / Opheim 简化参数 */
+    final_smooth_win = (int)(params->final_smooth_win + .5f);
+    if (final_smooth_win < 0)
+        final_smooth_win = 0;
+    opheim_tol = params->opheim_tol;
+    if (opheim_tol < 0)
+        opheim_tol = 0;
+    opheim_max_len = params->opheim_max_len;
+    if (opheim_max_len < 0)
+        opheim_max_len = 0;
     out->frame_id = frame->frame_id;
     out->capture_ms = frame->capture_ms;
     TeamPixel points[3], near_mid;

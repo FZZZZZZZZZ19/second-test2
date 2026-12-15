@@ -1662,6 +1662,168 @@ int make_final_line(int fx, int fy)
     return final_statics;
 }
 
+/* ================= final_line 平滑 + 路径简化 =================
+ * 与参考实现一致：先对 final_line 做移动平均平滑（去掉巡线抖动），
+ * 再用 Opheim 算法删掉多余的点（保留拐点），最后用 connect_line 把保留点
+ * 之间按直线补回连续点列。
+ * 简化后点数会变少，所以"点数太少=丢线"的判断必须在平滑之前做。
+ */
+/* 下面三个是平滑/简化的可调参数（Flash 可调，默认 9 / 4 px / 30 px） */
+int final_smooth_win = 9;          /* 移动平均窗口（奇数；< 3 不平滑） */
+float opheim_tol = 4.0f;           /* 垂直偏差容差（像素） */
+float opheim_max_len = 30.0f;      /* 离上一个保留点的最大距离（像素） */
+
+static int16_t final_tmp[MAX_STEP][2];   /* 平滑 / 重连共用的临时缓冲 */
+
+/* 点 (px,py) 到线段 (ax,ay)-(bx,by) 的距离 */
+static float point_seg_dist(int px, int py, int ax, int ay, int bx, int by)
+{
+    float vx = (float)(bx - ax);
+    float vy = (float)(by - ay);
+    float wx = (float)(px - ax);
+    float wy = (float)(py - ay);
+    float len2 = vx * vx + vy * vy;
+    float t;
+
+    if (len2 <= 0.0f) {
+        return sqrtf(wx * wx + wy * wy);
+    }
+    t = (wx * vx + wy * vy) / len2;
+    if (t < 0.0f) { t = 0.0f; }
+    if (t > 1.0f) { t = 1.0f; }
+    wx -= t * vx;
+    wy -= t * vy;
+    return sqrtf(wx * wx + wy * wy);
+}
+
+/* 移动平均平滑：窗口 win（奇数），首尾两点不动 */
+static void smooth_final_line_ma(int win)
+{
+    int n = final_statics;
+    int half, i, k, lo, hi, c, sx, sy;
+
+    if (n < 3 || win < 3) {
+        return;
+    }
+    half = win / 2;
+
+    for (i = 0; i < n; i++) {
+        if (i == 0 || i == n - 1) {
+            final_tmp[i][0] = final_line[i][0];
+            final_tmp[i][1] = final_line[i][1];
+            continue;                   /* 首尾两点不动 */
+        }
+        lo = i - half;
+        hi = i + half;
+        if (lo < 0) { lo = 0; }
+        if (hi > n - 1) { hi = n - 1; }
+
+        sx = 0;
+        sy = 0;
+        c = 0;
+        for (k = lo; k <= hi; k++) {
+            sx += final_line[k][0];
+            sy += final_line[k][1];
+            c++;
+        }
+        final_tmp[i][0] = (int16_t)((sx + c / 2) / c);   /* 四舍五入 */
+        final_tmp[i][1] = (int16_t)((sy + c / 2) / c);
+    }
+
+    for (i = 0; i < n; i++) {
+        final_line[i][0] = final_tmp[i][0];
+        final_line[i][1] = final_tmp[i][1];
+    }
+}
+
+/* Opheim 路径简化：原地修改 final_line，返回简化后的点数 */
+static int opheim_simplify(float tol, float max_len)
+{
+    int n = final_statics;
+    int out, i, j, k;
+    int ax, ay, last_x, last_y;
+
+    if (n <= 2) {
+        return n;
+    }
+
+    ax = final_line[0][0];
+    ay = final_line[0][1];
+    out = 1;                            /* 第一点保留 */
+
+    i = 1;
+    while (i < n - 1) {
+        j = i;
+        while (j + 1 < n) {
+            int bx = final_line[j + 1][0];
+            int by = final_line[j + 1][1];
+            float dx = (float)(bx - ax);
+            float dy = (float)(by - ay);
+
+            if (dx * dx + dy * dy > max_len * max_len) {
+                break;                  /* 离 anchor 太远 */
+            }
+            for (k = i; k <= j; k++) {  /* 中间各点到 anchor→(j+1) 的偏差 */
+                if (point_seg_dist(final_line[k][0], final_line[k][1],
+                                   ax, ay, bx, by) > tol) {
+                    break;
+                }
+            }
+            if (k <= j) {
+                break;                  /* 有中间点偏得太多，不能再往后吞 */
+            }
+            j++;
+        }
+
+        final_line[out][0] = final_line[j][0];
+        final_line[out][1] = final_line[j][1];
+        out++;
+        ax = final_line[j][0];
+        ay = final_line[j][1];
+        i = j + 1;
+    }
+
+    /* 最后一点一定保留（如果还没保留过） */
+    last_x = final_line[n - 1][0];
+    last_y = final_line[n - 1][1];
+    if (final_line[out - 1][0] != last_x || final_line[out - 1][1] != last_y) {
+        final_line[out][0] = last_x;
+        final_line[out][1] = last_y;
+        out++;
+    }
+
+    return out;
+}
+
+/**
+ * @brief 对 final_line 做移动平均平滑 + Opheim 路径简化（原地修改）。
+ * @return 处理后的点数（同时写回 final_statics）
+ */
+static int smooth_final_line(void)
+{
+    smooth_final_line_ma(final_smooth_win);
+    final_statics = opheim_simplify(opheim_tol, opheim_max_len);
+    return final_statics;
+}
+
+/**
+ * @brief 把简化后的 final_line 用直线重新连起来：相邻两个保留点之间按
+ *        直线补点，相邻两点恢复成连续的 8 邻接点列。
+ * @return 补完后的点数（同时写回 final_statics）
+ */
+static int connect_final_line(void)
+{
+    int i, n;
+
+    n = connect_line(final_line, final_statics, -1, -1, final_tmp, MAX_STEP);
+    for (i = 0; i < n; i++) {
+        final_line[i][0] = final_tmp[i][0];
+        final_line[i][1] = final_tmp[i][1];
+    }
+    final_statics = n;
+    return n;
+}
+
 
 int px1=-1,px2=-1,px3=-1,py1=-1,py2=-1,py3=-1;
 /* 上一帧的近段中点。复用上一帧时必须和 px1..py3 一起恢复，
@@ -1843,6 +2005,9 @@ bool team_vision_points(const FrameView *frame, int preview_px, TeamPixel points
     if (traced) {
         /* 本帧重新寻到线：更新缓存和 restate，标志位置 1 */
         is_have_line = 1;
+        /* 平滑 + 路径简化，再把保留点直线连回连续点列（和参考 camera_process 一致） */
+        smooth_final_line();
+        connect_final_line();
         pred_points(preview_px, near_mid);
         get_ppoints(near_mid);
     } else if (!reuse_last_line(near_mid)) {

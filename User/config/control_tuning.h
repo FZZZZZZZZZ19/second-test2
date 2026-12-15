@@ -54,5 +54,9 @@ static inline void control_param_defaults(AppParam *p) {
     p->outer_max = APP_OUTER_MAX_DEFAULT;
     /* 进 Y 后方向翻转的最小间隔（秒）；30 s 内再进 Y 不翻转，Flash 可调。 */
     p->y_flip_gap_s = 30.0f;
+    /* final_line 平滑 / Opheim 简化（视觉）。 */
+    p->final_smooth_win = 9.0f;
+    p->opheim_tol = 4.0f;
+    p->opheim_max_len = 30.0f;
 }
 #endif

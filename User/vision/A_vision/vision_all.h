@@ -12,6 +12,10 @@ extern int roundabout_hold_ms;
 extern int MCenter;
 /* 进 Y 后方向翻转的最小间隔（毫秒）：team_vision_step() 从参数 y_flip_gap_s 写入。 */
 extern uint32_t y_flip_gap_ms;
+/* final_line 平滑 / Opheim 简化参数：team_vision_step() 每帧从 Flash 参数写入。 */
+extern int final_smooth_win;
+extern float opheim_tol;
+extern float opheim_max_len;
 
 /* 视觉 -> 电控：每帧返回 final_line 的前 TEAM_VISION_LINE_POINTS 个点，
  * 点数不足时返回实际个数（最多 100 个），不补无效点。 */
