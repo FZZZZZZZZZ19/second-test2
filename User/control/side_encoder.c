@@ -25,7 +25,7 @@ bool side_encoder_sample(float dt, uint32_t now, SideFeedback *out) {
             float cpr = i ? g_app_param.counts_right : g_app_param.counts_left;
             float distance = 3.14159265358979323846f * diameter * (float)d / cpr;
             float speed = distance / dt;
-            if (!isfinite(speed) || fabsf(speed) > APP_MAX_SPEED_MPS) {
+            if (!isfinite(speed) || fabsf(speed) > APP_ENCODER_VALID_MAX_MPS) {
                 feedback.valid = false;
                 continue;
             }

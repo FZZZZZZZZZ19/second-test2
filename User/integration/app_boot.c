@@ -7,7 +7,8 @@
 AppParam g_app_param;
 static uint32_t pipeline_session;
 static VisionOutput observation; /* static: the 2 KiB stack has no room for a path */
-static uint8_t last_element;     /* vision element of the previous frame, for the roundabout-exit kick */
+static uint8_t last_element;
+static float last_speed_now;     /* last valid mean wheel speed, for the look-ahead distance */     /* vision element of the previous frame, for the roundabout-exit kick */
 bool app_boot_init(void) {
     board_clock_init();
     board_controls_init();
@@ -49,8 +50,7 @@ void app_main_poll(void) {
                                  .session_id = snapshot.session_id, .reused_path = observation.reused_path,
                                  .exit_kick = exit_kick};
         PursuitOutput pursuit;
-        float speed_now = snapshot.feedback.valid
-            ? .5f * (snapshot.feedback.speed_mps[0] + snapshot.feedback.speed_mps[1]) : 0;
+        float speed_now = vision_speed_now(&snapshot.feedback, &last_speed_now);
         if (observation.valid && pursuit_step(&observation, &g_app_param, speed_now, &pursuit)) {
             request.valid = true;
             request.curvature_cmd = pursuit.curvature;

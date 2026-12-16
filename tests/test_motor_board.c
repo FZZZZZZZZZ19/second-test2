@@ -80,8 +80,11 @@ int main(void) {
     assert(fabsf(feedback.speed_mps[0]-instant)<.0001f);
     assert(fabsf(feedback.speed_mps[1]-2*instant)<.0001f);
     assert(feedback.count[0]==40 && feedback.count[1]==80);
+    /* 6 m/s on one wheel (580 counts in 5 ms) is above the settable maximum but a real speed: still valid. */
+    raw[0]=(uint16_t)(-40-580);
+    assert(side_encoder_sample(.005f,12,&feedback) && feedback.valid && fabsf(feedback.speed_mps[0]-6.0f)<.05f);
     raw[0]=(uint16_t)-2040;
-    assert(!side_encoder_sample(.005f,15,&feedback)); /* Raw overspeed protection. */
+    assert(!side_encoder_sample(.005f,15,&feedback)); /* Raw overspeed protection (20 m/s). */
     puts("PASS: selectable speed LPF and real motor output port maps physical sides, PH, zero output, and encoder signs");
     return 0;
 }

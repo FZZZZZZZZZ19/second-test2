@@ -24,6 +24,14 @@ static inline bool vision_element_entered(uint8_t *prev, const VisionElementDebu
     return entered;
 }
 
+/* Speed the steering look-ahead uses: the mean wheel speed, or the last good one while the feedback is invalid.
+ * Falling back to 0 would shrink the aim point from its full distance to aim_base for that frame. */
+static inline float vision_speed_now(const SideFeedback *f, float *last) {
+    if (f->valid)
+        *last = .5f * (f->speed_mps[0] + f->speed_mps[1]);
+    return *last;
+}
+
 typedef struct {
     uint32_t frame_id, capture_ms, session_id;
     /* valid: a path traced in this frame. reused_path: the line was lost and vision kept its last

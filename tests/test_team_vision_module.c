@@ -102,6 +102,14 @@ int main(void) {
     assert(!vision_element_entered(&prev, &e0, 4) && prev == 0);
     assert(vision_element_entered(&prev, &e4, 4));                   /* leaving and entering again kicks again */
     assert(!vision_element_entered(&prev, &e3, 4));
+    /* The look-ahead speed holds its last good value while the encoder feedback is invalid. */
+    SideFeedback fb = {.valid = true, .speed_mps = {4.0f, 5.0f}};
+    float held = 0;
+    assert(vision_speed_now(&fb, &held) == 4.5f && held == 4.5f);
+    fb.valid = false; fb.speed_mps[0] = fb.speed_mps[1] = 99;
+    assert(vision_speed_now(&fb, &held) == 4.5f);
+    fb.valid = true; fb.speed_mps[0] = fb.speed_mps[1] = 3.0f;
+    assert(vision_speed_now(&fb, &held) == 3.0f);
     puts("PASS: teammate vision to ground path to pursuit sign, lost line, bad calibration and frame");
     return 0;
 }
