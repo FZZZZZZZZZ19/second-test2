@@ -76,21 +76,6 @@ int main(void) {
     assert(fabsf(o.speed_mps - end_limit) < 1e-3f);
     param_defaults(&p);
 
-    /* Corner floor: only a right-angle corner, judged from the path's own curvature, may go below min speed. */
-    param_defaults(&p);
-    p.speed_max_mps = 7.0f; p.speed_min_mps = 6.0f; p.decel_mps2 = 20.0f; p.lat_accel_mps2 = 3.0f;
-    p.brake_lead_s = 0; p.corner_min_mps = 4.5f;
-    make_path(&v, 40, 0, .1f, 1);        /* r=.1: path curvature 10 >= 8 -> right-angle floor */
-    assert(pursuit_step(&v, &p, 6.5f, &o) && fabsf(o.speed_mps - 4.5f) < 1e-3f);
-    make_path(&v, 40, 0, .3f, 1);        /* r=.3: path curvature 3.3 -> gentle, old floor of min speed */
-    assert(pursuit_step(&v, &p, 6.5f, &o) && fabsf(o.speed_mps - 6.0f) < 1e-3f);
-    make_path(&v, 40, 0, 0, 1);          /* straight: cruise stays at max speed */
-    assert(pursuit_step(&v, &p, 6.5f, &o) && fabsf(o.speed_mps - 7.0f) < 1e-3f);
-    p.corner_min_mps = 8.0f;             /* never above min speed */
-    make_path(&v, 40, 0, .1f, 1);
-    assert(pursuit_step(&v, &p, 6.5f, &o) && fabsf(o.speed_mps - 6.0f) < 1e-3f);
-    param_defaults(&p);
-
     /* Brake lead: the delay distance (speed * lead) is subtracted from the braking distance. */
     param_defaults(&p);
     p.speed_max_mps = 5.0f; p.speed_min_mps = .4f; p.decel_mps2 = 3.0f; p.brake_lead_s = 0;

@@ -109,10 +109,6 @@ int main(void) {
     param_defaults(&q); q.brake_lead_s = APP_BRAKE_LEAD_MAX; assert(param_valid(&q));
     param_defaults(&q); q.brake_lead_s = APP_BRAKE_LEAD_MAX + .01f; assert(!param_valid(&q));
     param_defaults(&q); q.brake_lead_s = -.01f; assert(!param_valid(&q));
-    param_defaults(&q); assert(q.corner_min_mps == APP_CORNER_MIN_DEFAULT);
-    param_defaults(&q); q.corner_min_mps = 4.5f; q.speed_min_mps = 6; q.speed_max_mps = 7; assert(param_valid(&q));
-    param_defaults(&q); q.corner_min_mps = APP_MAX_SPEED_MPS + .1f; assert(!param_valid(&q));
-    param_defaults(&q); q.corner_min_mps = -.1f; assert(!param_valid(&q));
     param_defaults(&q); q.img_period_s = .5f; assert(!param_valid(&q));
     param_defaults(&q); q.remote_duty = 0; assert(!param_valid(&q));
     param_defaults(&q); q.vision_center_px = APP_WIDTH; assert(!param_valid(&q));
@@ -177,17 +173,17 @@ int main(void) {
     p.brake_lead_s = .15f;
     uint8_t rec31[APP_PARAM_RECORD_BYTES];
     assert(param_encode(&p, 16, rec31) && param_decode(rec31, &q, &seq) && memcmp(&p, &q, sizeof p) == 0);
-    /* Schema 32 appends corner_min_mps; a schema 31 record (49 floats) loads with the default. */
+    /* A schema 32 record (corner_min, feature removed) still loads: the 49 common floats are kept. */
     param_defaults(&p);
-    p.corner_min_mps = 4.5f;
+    p.brake_lead_s = .12f; p.turn_boost = .2f;
     uint8_t rec32[APP_PARAM_RECORD_BYTES];
-    assert(param_encode(&p, 17, rec32) && param_decode(rec32, &q, &seq) && memcmp(&p, &q, sizeof p) == 0);
-    uint8_t old31[APP_PARAM_RECORD_BYTES];
-    memcpy(old31, rec32, sizeof old31);
-    put32(old31 + 4, 31); put32(old31 + 12, 49);
-    memset(old31 + 32 + 49 * 4, 0xff, 4);
-    put32(old31 + 248, app_crc32(old31, 248));
-    assert(param_decode(old31, &q, &seq) && q.corner_min_mps == APP_CORNER_MIN_DEFAULT);
+    assert(param_encode(&p, 18, rec32));
+    uint8_t old32[APP_PARAM_RECORD_BYTES];
+    memcpy(old32, rec32, sizeof old32);
+    put32(old32 + 4, 32); put32(old32 + 12, 50);
+    put32(old32 + 32 + 49 * 4, 0x40a00000u);   /* corner_min = 5.0f, the removed field */
+    put32(old32 + 248, app_crc32(old32, 248));
+    assert(param_decode(old32, &q, &seq) && seq == 18 && q.brake_lead_s == .12f && q.turn_boost == .2f);
     param_defaults(&p);
     uint8_t old30[APP_PARAM_RECORD_BYTES];
     memcpy(old30, rec31, sizeof old30);
@@ -219,6 +215,6 @@ int main(void) {
     assert(q.turn_boost == APP_TURN_BOOST_DEFAULT && q.yaw_kd == APP_YAW_KD_DEFAULT);
     assert(q.img_period_s == APP_IMG_PERIOD_DEFAULT_S && q.remote_duty == APP_REMOTE_DUTY_DEFAULT);
     assert(q.y_flip_gap_s == 30.0f);
-    puts("PASS: counter/CRC, schema 32 round trip, schema 31/30/29/26/25/22/21 load, validation, schema 17 migration");
+    puts("PASS: counter/CRC, schema 31 round trip, schema 32/30/29/26/25/22/21 load, validation, schema 17 migration");
     return 0;
 }

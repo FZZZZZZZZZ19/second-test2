@@ -9,7 +9,7 @@ typedef struct { const char *name; size_t offset; float min, max, ui_scale; } Fi
 /* Field order is the page order: each page edits a consecutive run of fields. */
 enum {
     F_AIM_BASE, F_AIM_GAIN, F_AIM_MAX, F_SPEED_MAX, F_SPEED_MIN, F_LAT_ACCEL, F_ACCEL, F_DECEL, F_BRAKE,
-    F_STEER_KD, F_RECENTER, F_TURN_BOOST, F_INNER_REVERSE, F_OUTER_MAX, F_BRAKE_LEAD, F_CORNER_MIN,
+    F_STEER_KD, F_RECENTER, F_TURN_BOOST, F_INNER_REVERSE, F_OUTER_MAX, F_BRAKE_LEAD,
     F_SPEED_KP, F_SPEED_KI, F_FF_LEFT, F_FF_RIGHT, F_DUTY_LIMIT, F_DEBUG_SPEED, F_TUNE_TIME, F_YAW_KP, F_YAW_KI, F_YAW_KD,
     F_TRACK, F_EFF_TRACK, F_DIA_LEFT, F_DIA_RIGHT, F_COUNTS_LEFT, F_COUNTS_RIGHT,
     F_GROUND0, F_GROUND7 = F_GROUND0 + 7, F_VISION_CENTER, F_ROUND_HOLD, F_Y_FLIP_GAP,
@@ -33,7 +33,6 @@ static const Field fields[F_COUNT] = {
     [F_INNER_REVERSE] = F("inner reverse 0..1", inner_reverse, 0, 1),
     [F_OUTER_MAX] = F("outer max x", outer_max, APP_OUTER_MAX_MIN, APP_OUTER_MAX_MAX),
     [F_BRAKE_LEAD] = F("brake lead s", brake_lead_s, 0, APP_BRAKE_LEAD_MAX),
-    [F_CORNER_MIN] = F("corner min m/s", corner_min_mps, 0, APP_MAX_SPEED_MPS),
     [F_SPEED_KP] = F("speed Kp", speed_kp, 0, 10000),
     [F_SPEED_KI] = F("speed Ki", speed_ki, 0, 10000),
     [F_FF_LEFT] = F("left FF", ff_left, 0, 10000),

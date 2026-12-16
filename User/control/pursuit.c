@@ -147,22 +147,14 @@ bool pursuit_step(const VisionOutput *v, const AppParam *p, float speed_now, Pur
     /* Brake lead: the car covers speed_now * lead before a target computed now takes effect. Only that much
      * less distance is left to brake in, so the plan starts slowing earlier by exactly the delay distance. */
     const float lead = fmaxf(p->brake_lead_s, 0) * fmaxf(speed_now, 0);
-    float corner_plan = v_max;
-    corner_plan = fminf(corner_plan, corner_speed(fabsf(out->curvature), p->lat_accel_mps2, v_max));
-    float path_kappa_max = 0;
+    float plan = v_max;
+    plan = fminf(plan, corner_speed(fabsf(out->curvature), p->lat_accel_mps2, v_max));
     for (unsigned i = CURVATURE_SPAN; i + CURVATURE_SPAN < n; i++) {
-        float k = circle_curvature(i - CURVATURE_SPAN, i, i + CURVATURE_SPAN);
-        if (k > path_kappa_max)
-            path_kappa_max = k;
-        float vc = corner_speed(k, p->lat_accel_mps2, v_max);
-        corner_plan = fminf(corner_plan, braking_limit(vc, p->decel_mps2, fmaxf(ss[i] - lead, 0)));
+        float vc = corner_speed(circle_curvature(i - CURVATURE_SPAN, i, i + CURVATURE_SPAN),
+                                p->lat_accel_mps2, v_max);
+        plan = fminf(plan, braking_limit(vc, p->decel_mps2, fmaxf(ss[i] - lead, 0)));
     }
-    /* Corner floor: only a right-angle corner -- the shape of the path itself (large three-point curvature),
-     * not the vision element state -- may go below min speed. Everything else keeps the min-speed floor. */
-    const bool right_angle = path_kappa_max >= APP_CORNER_KAPPA;
-    const float corner_min = (right_angle && p->corner_min_mps > 0) ? fminf(p->corner_min_mps, v_min) : v_min;
-    corner_plan = app_clamp(corner_plan, corner_min, v_max);
-    float end_plan = braking_limit(v_min, p->decel_mps2, fmaxf(total - lead, 0));
-    out->speed_mps = app_clamp(fminf(corner_plan, end_plan), corner_min, v_max);
+    plan = fminf(plan, braking_limit(v_min, p->decel_mps2, fmaxf(total - lead, 0)));
+    out->speed_mps = app_clamp(plan, v_min, v_max);
     return isfinite(out->curvature) && isfinite(out->speed_mps);
 }
