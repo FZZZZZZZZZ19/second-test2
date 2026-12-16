@@ -59,5 +59,6 @@ static inline void control_param_defaults(AppParam *p) {
     p->opheim_tol = 4.0f;
     p->opheim_max_len = 30.0f;
     p->brake_lead_s = APP_BRAKE_LEAD_DEFAULT;
+    p->corner_min_mps = APP_CORNER_MIN_DEFAULT;
 }
 #endif

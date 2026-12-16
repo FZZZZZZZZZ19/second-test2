@@ -144,17 +144,21 @@ bool pursuit_step(const VisionOutput *v, const AppParam *p, float speed_now, Pur
      * available to brake into it. The path end counts as a corner at the floor speed, so the car
      * never drives faster than it could stop within what it sees. */
     const float v_max = p->speed_max_mps, v_min = p->speed_min_mps;
+    /* Corner floor: a corner may be slower than min speed. min speed still sets the path-end rule, so the
+     * straight-line cruise speed does not drop when only the corners are slowed. 0 means "same as min". */
+    const float corner_min = (p->corner_min_mps > 0) ? fminf(p->corner_min_mps, v_min) : v_min;
     /* Brake lead: the car covers speed_now * lead before a target computed now takes effect. Only that much
      * less distance is left to brake in, so the plan starts slowing earlier by exactly the delay distance. */
     const float lead = fmaxf(p->brake_lead_s, 0) * fmaxf(speed_now, 0);
-    float plan = v_max;
-    plan = fminf(plan, corner_speed(fabsf(out->curvature), p->lat_accel_mps2, v_max));
+    float corner_plan = v_max;
+    corner_plan = fminf(corner_plan, corner_speed(fabsf(out->curvature), p->lat_accel_mps2, v_max));
     for (unsigned i = CURVATURE_SPAN; i + CURVATURE_SPAN < n; i++) {
         float vc = corner_speed(circle_curvature(i - CURVATURE_SPAN, i, i + CURVATURE_SPAN),
                                 p->lat_accel_mps2, v_max);
-        plan = fminf(plan, braking_limit(vc, p->decel_mps2, fmaxf(ss[i] - lead, 0)));
+        corner_plan = fminf(corner_plan, braking_limit(vc, p->decel_mps2, fmaxf(ss[i] - lead, 0)));
     }
-    plan = fminf(plan, braking_limit(v_min, p->decel_mps2, fmaxf(total - lead, 0)));
-    out->speed_mps = app_clamp(plan, v_min, v_max);
+    corner_plan = app_clamp(corner_plan, corner_min, v_max);
+    float end_plan = braking_limit(v_min, p->decel_mps2, fmaxf(total - lead, 0));
+    out->speed_mps = app_clamp(fminf(corner_plan, end_plan), corner_min, v_max);
     return isfinite(out->curvature) && isfinite(out->speed_mps);
 }

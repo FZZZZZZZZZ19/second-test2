@@ -76,6 +76,22 @@ int main(void) {
     assert(fabsf(o.speed_mps - end_limit) < 1e-3f);
     param_defaults(&p);
 
+    /* Corner floor: a sharp corner may go below min speed, the straight cruise stays on the min-speed rule. */
+    param_defaults(&p);
+    p.speed_max_mps = 7.0f; p.speed_min_mps = 6.0f; p.decel_mps2 = 20.0f; p.lat_accel_mps2 = 3.0f;
+    p.brake_lead_s = 0;
+    make_path(&v, 40, 0, .15f, 1);       /* r=.15: corner_speed = sqrt(3/6.67) = .67, below min */
+    assert(pursuit_step(&v, &p, 6.5f, &o) && fabsf(o.speed_mps - 6.0f) < 1e-3f);   /* no corner floor: clamped to min */
+    p.corner_min_mps = 4.5f;
+    assert(pursuit_step(&v, &p, 6.5f, &o) && fabsf(o.speed_mps - 4.5f) < 1e-3f);   /* corner now slower */
+    make_path(&v, 40, 0, 0, 1);          /* straight: corner floor must not touch the cruise speed */
+    assert(pursuit_step(&v, &p, 6.5f, &o) && fabsf(o.speed_mps - 7.0f) < 1e-3f);
+    p.corner_min_mps = 6.0f;             /* never above min speed */
+    p.corner_min_mps = 8.0f;             /* even if set higher, capped to min speed */
+    make_path(&v, 40, 0, .15f, 1);
+    assert(pursuit_step(&v, &p, 6.5f, &o) && fabsf(o.speed_mps - 6.0f) < 1e-3f);
+    param_defaults(&p);
+
     /* Brake lead: the delay distance (speed * lead) is subtracted from the braking distance. */
     param_defaults(&p);
     p.speed_max_mps = 5.0f; p.speed_min_mps = .4f; p.decel_mps2 = 3.0f; p.brake_lead_s = 0;
