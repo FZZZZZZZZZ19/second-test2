@@ -19,7 +19,7 @@ extern float opheim_max_len;
 
 /* 视觉 -> 电控：每帧返回 final_line 的前 TEAM_VISION_LINE_POINTS 个点，
  * 点数不足时返回实际个数（最多 100 个），不补无效点。 */
-#define TEAM_VISION_LINE_POINTS 120 /* beyond ~120 the far points are only noise; 120 covers ~0.38 m */
+#define TEAM_VISION_LINE_POINTS 100
 
 typedef struct {
     uint8_t x, y;   /* 原图像素坐标，x∈[0,187]、y∈[0,119] */
