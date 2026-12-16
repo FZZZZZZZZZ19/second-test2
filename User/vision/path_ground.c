@@ -54,11 +54,6 @@ bool path_ground_build(const AppParam *p, const TeamLinePoint *pts, unsigned cou
         unsigned u = pts[i].x, v = pts[i].y;
         if (u >= APP_WIDTH || v >= APP_HEIGHT || !project(p, (float)u, (float)v, &qx, &qz))
             continue;
-        float seg = hypotf(qx - prev_x, qz - prev_z);
-        if (seg < 1e-4f)
-            continue;
-        if (seg > (first ? MAX_FIRST_GAP_M : MAX_GAP_M))
-            break;
         if (first) {
             /* 第一个有效线点的映射 x 就是车体中心的横向零点。只取靠底部的点：
              * 起步时底部若被挡住、从很高的行开始找线，先不标定（按原坐标建路径），
@@ -69,7 +64,13 @@ bool path_ground_build(const AppParam *p, const TeamLinePoint *pts, unsigned cou
             }
             first = false;
         }
+        /* 先减掉中心偏移再算步长：否则 x 偏移会被算进每一段的长度，重采样步长就不是 2.5 cm 了。 */
         qx -= s_center_x;
+        float seg = hypotf(qx - prev_x, qz - prev_z);
+        if (seg < 1e-4f)
+            continue;
+        if (seg > (n == 1 ? MAX_FIRST_GAP_M : MAX_GAP_M))
+            break;
         while (seg >= remaining && n < VISION_PATH_MAX) {
             float t = remaining / seg;
             prev_x += (qx - prev_x) * t;
