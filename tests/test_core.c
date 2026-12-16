@@ -105,6 +105,10 @@ int main(void) {
     param_defaults(&q); q.turn_boost = 1.1f; assert(!param_valid(&q));
     param_defaults(&q); q.yaw_kd = APP_YAW_KD_MAX; assert(param_valid(&q));
     param_defaults(&q); q.yaw_kd = APP_YAW_KD_MAX + .1f; assert(!param_valid(&q));
+    param_defaults(&q); assert(q.brake_lead_s == APP_BRAKE_LEAD_DEFAULT);
+    param_defaults(&q); q.brake_lead_s = APP_BRAKE_LEAD_MAX; assert(param_valid(&q));
+    param_defaults(&q); q.brake_lead_s = APP_BRAKE_LEAD_MAX + .01f; assert(!param_valid(&q));
+    param_defaults(&q); q.brake_lead_s = -.01f; assert(!param_valid(&q));
     param_defaults(&q); q.img_period_s = .5f; assert(!param_valid(&q));
     param_defaults(&q); q.remote_duty = 0; assert(!param_valid(&q));
     param_defaults(&q); q.vision_center_px = APP_WIDTH; assert(!param_valid(&q));
@@ -164,6 +168,18 @@ int main(void) {
     put32(old26 + 248, app_crc32(old26, 248));
     assert(param_decode(old26, &q, &seq) && q.yaw_kd == .4f);
     assert(q.y_flip_gap_s == 30.0f);
+    /* Schema 31 appends brake_lead_s; a schema 30 record (48 floats) loads with the default. */
+    param_defaults(&p);
+    p.brake_lead_s = .15f;
+    uint8_t rec31[APP_PARAM_RECORD_BYTES];
+    assert(param_encode(&p, 16, rec31) && param_decode(rec31, &q, &seq) && memcmp(&p, &q, sizeof p) == 0);
+    uint8_t old30[APP_PARAM_RECORD_BYTES];
+    memcpy(old30, rec31, sizeof old30);
+    put32(old30 + 4, 30); put32(old30 + 12, 48);
+    memset(old30 + 32 + 48 * 4, 0xff, 4);
+    put32(old30 + 248, app_crc32(old30, 248));
+    assert(param_decode(old30, &q, &seq) && q.brake_lead_s == APP_BRAKE_LEAD_DEFAULT);
+    param_defaults(&p);
     uint8_t old29[APP_PARAM_RECORD_BYTES];
     memcpy(old29, rec, sizeof old29);
     put32(old29 + 4, 29); put32(old29 + 12, 45);
@@ -187,6 +203,6 @@ int main(void) {
     assert(q.turn_boost == APP_TURN_BOOST_DEFAULT && q.yaw_kd == APP_YAW_KD_DEFAULT);
     assert(q.img_period_s == APP_IMG_PERIOD_DEFAULT_S && q.remote_duty == APP_REMOTE_DUTY_DEFAULT);
     assert(q.y_flip_gap_s == 30.0f);
-    puts("PASS: counter/CRC, schema 30 round trip, schema 29/26/25/22/21 load, validation, schema 17 migration");
+    puts("PASS: counter/CRC, schema 31 round trip, schema 30/29/26/25/22/21 load, validation, schema 17 migration");
     return 0;
 }

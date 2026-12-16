@@ -18,11 +18,11 @@ _Static_assert(PARAM_FLOAT_COUNT <= UINT8_MAX, "float count fits in one byte");
  * schema 30 appends the final_line smoothing/Opheim fields. The image-transfer firmware only
  * reads up to schema 26, so a record written here is rejected there (it keeps its defaults).
  * Older records still load here. */
-enum { PARAM_SCHEMA = 30, SCHEMA_29 = 29, SCHEMA_28 = 28, SCHEMA_27 = 27, SCHEMA_26 = 26, SCHEMA_25 = 25,
-       SCHEMA_24 = 24, SCHEMA_23 = 23, SCHEMA_22 = 22, SCHEMA_21 = 21, FLOATS_29 = 45, FLOATS_28 = 44,
+enum { PARAM_SCHEMA = 31, SCHEMA_30 = 30, SCHEMA_29 = 29, SCHEMA_28 = 28, SCHEMA_27 = 27, SCHEMA_26 = 26, SCHEMA_25 = 25,
+       SCHEMA_24 = 24, SCHEMA_23 = 23, SCHEMA_22 = 22, SCHEMA_21 = 21, FLOATS_30 = 48, FLOATS_29 = 45, FLOATS_28 = 44,
        FLOATS_27 = 43, FLOATS_26 = 42, FLOATS_25 = 41, FLOATS_24 = 40, FLOATS_23 = 39, FLOATS_22 = 38,
        FLOATS_21 = 36, LEGACY_SCHEMA = 17 };
-_Static_assert(PARAM_FLOAT_COUNT == FLOATS_29 + 3, "schema 30 appends exactly three floats over schema 29");
+_Static_assert(PARAM_FLOAT_COUNT == FLOATS_30 + 1, "schema 31 appends exactly one float over schema 30");
 void param_defaults(AppParam *p) {
     memset(p, 0, sizeof(*p));
     control_param_defaults(p);
@@ -83,6 +83,8 @@ static bool validate_param(const AppParam *p, bool allow_missing) {
     if (p->turn_boost < 0 || p->turn_boost > 1)
         return false;
     if (p->yaw_kd < 0 || p->yaw_kd > APP_YAW_KD_MAX)
+        return false;
+    if (p->brake_lead_s < 0 || p->brake_lead_s > APP_BRAKE_LEAD_MAX)
         return false;
     if (p->inner_reverse < 0 || p->inner_reverse > 1)
         return false;
@@ -221,10 +223,12 @@ bool param_decode(const uint8_t in[APP_PARAM_RECORD_BYTES], AppParam *p, uint32_
     if (schema == LEGACY_SCHEMA) {
         if (!decode_legacy(in, &candidate))
             return false;
-    } else if (schema == PARAM_SCHEMA || schema == SCHEMA_29 || schema == SCHEMA_28 || schema == SCHEMA_27 ||
+    } else if (schema == PARAM_SCHEMA || schema == SCHEMA_30 || schema == SCHEMA_29 || schema == SCHEMA_28 ||
+               schema == SCHEMA_27 ||
                schema == SCHEMA_26 || schema == SCHEMA_25 || schema == SCHEMA_24 || schema == SCHEMA_23 ||
                schema == SCHEMA_22 || schema == SCHEMA_21) {
         const unsigned stored = schema == PARAM_SCHEMA ? PARAM_FLOAT_COUNT :
+                                schema == SCHEMA_30 ? FLOATS_30 :
                                 schema == SCHEMA_29 ? FLOATS_29 :
                                 schema == SCHEMA_28 ? FLOATS_28 :
                                 schema == SCHEMA_27 ? FLOATS_27 :

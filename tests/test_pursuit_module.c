@@ -76,6 +76,22 @@ int main(void) {
     assert(fabsf(o.speed_mps - end_limit) < 1e-3f);
     param_defaults(&p);
 
+    /* Brake lead: the delay distance (speed * lead) is subtracted from the braking distance. */
+    param_defaults(&p);
+    p.speed_max_mps = 5.0f; p.speed_min_mps = .4f; p.decel_mps2 = 3.0f; p.brake_lead_s = 0;
+    make_path(&v, 40, 0, 0, 1);          /* 0.975 m of straight path, end treated as min-speed corner */
+    assert(pursuit_step(&v, &p, 5.0f, &o));
+    float no_lead = o.speed_mps;
+    assert(fabsf(no_lead - sqrtf(.4f * .4f + 2 * 3 * .975f)) < .02f);
+    p.brake_lead_s = 0.2f;               /* 5 * 0.2 = 1.0 m > the visible path: already at the floor */
+    assert(pursuit_step(&v, &p, 5.0f, &o) && fabsf(o.speed_mps - p.speed_min_mps) < 1e-4f);
+    p.brake_lead_s = 0.1f;               /* 0.5 m lost to the delay: slower than without the lead */
+    assert(pursuit_step(&v, &p, 5.0f, &o) && o.speed_mps < no_lead - .1f && o.speed_mps > p.speed_min_mps);
+    /* No lead at standstill: 0 * lead adds nothing. */
+    p.brake_lead_s = 0.2f;
+    assert(pursuit_step(&v, &p, 0, &o) && fabsf(o.speed_mps - no_lead) < .02f);
+    param_defaults(&p);
+
     /* The curvature is clamped to what the wheels can follow. */
     make_path(&v, 40, 0, 0, 1);
     for (unsigned i = 1; i < 40; i++) { v.path_x[i] = .05f * (float)i; v.path_z[i] = .001f * (float)i; }

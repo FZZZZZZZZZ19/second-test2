@@ -23,6 +23,8 @@
 #define APP_TURN_BOOST_DEFAULT 0.6f /* default of the adjustable turn boost: turning speed as a share of max speed */
 #define APP_YAW_KD_DEFAULT 0.0f       /* yaw-loop derivative gain (lead on the rate error), off by default */
 #define APP_YAW_KD_MAX 2.0f
+#define APP_BRAKE_LEAD_DEFAULT 0.0f /* seconds of control/vision delay the brake plan must look ahead for */
+#define APP_BRAKE_LEAD_MAX .5f
 #define APP_INNER_REVERSE_DEFAULT 0.35f
 #define APP_OUTER_MAX_DEFAULT 2.0f  /* 外轮最高速度（× 最大速度）；最大几何值 1.75，2.0 相当于不抑制，直行不受影响 */
 #define APP_OUTER_MAX_MIN 0.2f
