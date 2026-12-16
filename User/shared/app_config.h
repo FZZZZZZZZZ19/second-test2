@@ -25,6 +25,7 @@
 #define APP_YAW_KD_MAX 2.0f
 #define APP_BRAKE_LEAD_DEFAULT 0.0f /* seconds of control/vision delay the brake plan must look ahead for */
 #define APP_BRAKE_LEAD_MAX .5f
+#define APP_CORNER_ELEMENT 6u        /* vision element: right-angle corner; only this one uses corner min */
 #define APP_CORNER_MIN_DEFAULT 0.0f /* corner speed floor; 0 = same as min speed (behaviour before it existed) */
 #define APP_INNER_REVERSE_DEFAULT 0.35f
 #define APP_OUTER_MAX_DEFAULT 2.0f  /* 外轮最高速度（× 最大速度）；最大几何值 1.75，2.0 相当于不抑制，直行不受影响 */

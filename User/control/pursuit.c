@@ -144,9 +144,10 @@ bool pursuit_step(const VisionOutput *v, const AppParam *p, float speed_now, Pur
      * available to brake into it. The path end counts as a corner at the floor speed, so the car
      * never drives faster than it could stop within what it sees. */
     const float v_max = p->speed_max_mps, v_min = p->speed_min_mps;
-    /* Corner floor: a corner may be slower than min speed. min speed still sets the path-end rule, so the
-     * straight-line cruise speed does not drop when only the corners are slowed. 0 means "same as min". */
-    const float corner_min = (p->corner_min_mps > 0) ? fminf(p->corner_min_mps, v_min) : v_min;
+    /* Corner floor: only a right-angle corner (vision element 6) may go below min speed. Every other path
+     * (straight, gentle bends, other elements) keeps the old floor of min speed. 0 means "same as min". */
+    const bool right_angle = v->element_debug.available && v->element_debug.state == APP_CORNER_ELEMENT;
+    const float corner_min = (right_angle && p->corner_min_mps > 0) ? fminf(p->corner_min_mps, v_min) : v_min;
     /* Brake lead: the car covers speed_now * lead before a target computed now takes effect. Only that much
      * less distance is left to brake in, so the plan starts slowing earlier by exactly the delay distance. */
     const float lead = fmaxf(p->brake_lead_s, 0) * fmaxf(speed_now, 0);
