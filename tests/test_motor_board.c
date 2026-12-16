@@ -83,8 +83,12 @@ int main(void) {
     /* 6 m/s on one wheel (580 counts in 5 ms) is above the settable maximum but a real speed: still valid. */
     raw[0]=(uint16_t)(-40-580);
     assert(side_encoder_sample(.005f,12,&feedback) && feedback.valid && fabsf(feedback.speed_mps[0]-6.0f)<.05f);
-    raw[0]=(uint16_t)-2040;
-    assert(!side_encoder_sample(.005f,15,&feedback)); /* Raw overspeed protection (20 m/s). */
+    /* A 7.5 m/s step is real (above the old 5 m/s limit, below the 16 m/s fault limit). */
+    raw[0]=(uint16_t)(-40-580-725);
+    assert(side_encoder_sample(.005f,13,&feedback) && feedback.valid);
+    /* 1800 more counts in 5 ms is 18.6 m/s: beyond the fault limit, so the feedback is invalid. */
+    raw[0]=(uint16_t)(-40-580-725-1800);
+    assert(!side_encoder_sample(.005f,15,&feedback)); /* Raw overspeed protection. */
     puts("PASS: selectable speed LPF and real motor output port maps physical sides, PH, zero output, and encoder signs");
     return 0;
 }

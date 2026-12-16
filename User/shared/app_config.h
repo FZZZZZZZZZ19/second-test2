@@ -11,10 +11,10 @@
 #define APP_YAW_CORR_MAX_RADPS 6.0f   /* yaw loop correction on top of the target, +-rad/s */
 #define APP_YAW_INTEGRAL_MAX_RADPS 2.0f /* yaw loop integral limit, +-rad/s */
 /* Speed and steering limits that are not worth a menu entry. */
-#define APP_MAX_SPEED_MPS 5.0f
+#define APP_MAX_SPEED_MPS 8.0f   /* settable maximum: menu max/min speed, VOFA target, parameter validation, wheel-target cap */
 /* A wheel speed above this is a measurement fault. Kept well above the settable maximum: noise or a corner's outer
  * wheel at 4.6-5 m/s must not invalidate the feedback (which also zeroed the steering look-ahead speed). */
-#define APP_ENCODER_VALID_MAX_MPS 12.0f
+#define APP_ENCODER_VALID_MAX_MPS (2.0f * APP_MAX_SPEED_MPS) /* tied to the settable maximum so they cannot collide again */
 #define APP_KAPPA_MAX 30.0f        /* curvature ceiling, 1/m (r = 3.3 cm: effectively a pivot about the slow wheel) */
 #define APP_YAW_SLEW_RADPS2 2000.0f /* effectively off: a hard turn needs its full turn rate at once */
 /* Hard turns: the slow wheel stops and the fast wheel jumps to a high speed. */

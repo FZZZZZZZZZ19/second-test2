@@ -2,6 +2,8 @@
 #include "app_runtime.h"
 #include <math.h>
 #include <string.h>
+_Static_assert(APP_ENCODER_VALID_MAX_MPS >= 1.5f * APP_MAX_SPEED_MPS,
+               "a corner's outer wheel may run above the settable maximum: the fault limit must stay clear of it");
 static uint16_t previous[2];
 static SideFeedback feedback;
 bool side_encoder_init(void) {
