@@ -22,18 +22,18 @@ static inline void control_param_defaults(AppParam *p) {
     p->ground_h7 = CAL_GROUND_H7;
     /* Wheel speed loop. */
     p->encoder_tau_s = .025f;
-    p->speed_kp = .2f;
-    p->speed_ki = .4f;
+    p->speed_kp = .5f;
+    p->speed_ki = 7.0f;
     p->integral_limit = .2f;
-    p->duty_limit = .25f;
+    p->duty_limit = .5f;
     /* Speed plan: cruise cap, floor, lateral grip budget, accel/decel. brake_duty 0 = no reverse braking. */
-    p->speed_max_mps = 1.0f;
-    p->speed_min_mps = .4f;
-    p->lat_accel_mps2 = 3.0f;
-    p->accel_mps2 = 3.0f;
-    p->decel_mps2 = 3.0f;
+    p->speed_max_mps = 7.0f;
+    p->speed_min_mps = 6.0f;
+    p->lat_accel_mps2 = 8.0f;
+    p->accel_mps2 = 5.0f;
+    p->decel_mps2 = 20.0f;
     /* Pure pursuit: aim = base + gain * speed along the path, capped by aim_max. */
-    p->aim_base_m = .30f;
+    p->aim_base_m = .10f;
     p->aim_gain_s = .15f;
     p->aim_max_m = .80f;
     p->tune_duration_s = APP_TUNE_DEFAULT_S;

@@ -23,9 +23,17 @@ static void make_path(VisionOutput *v, unsigned n, float straight, float r, int 
     v->valid = true;
 }
 
+/* The geometry and speed numbers these checks were written against (the pre-6/7 defaults). */
+static void legacy_defaults(AppParam *p) {
+    param_defaults(p);
+    p->aim_base_m = .30f; p->recenter_gain = .25f; p->speed_max_mps = 1.0f; p->speed_min_mps = .4f;
+    p->lat_accel_mps2 = 3.0f; p->accel_mps2 = 3.0f; p->decel_mps2 = 3.0f; p->turn_boost = .6f;
+    p->inner_reverse = .35f; p->outer_max = 2.0f; p->brake_lead_s = 0; p->steer_kd_s = .03f;
+}
+
 int main(void) {
     AppParam p;
-    param_defaults(&p);
+    legacy_defaults(&p);
     VisionOutput v;
     PursuitOutput o;
 
@@ -74,10 +82,10 @@ int main(void) {
     assert(pursuit_step(&v, &p, 0, &o));
     float end_limit = sqrtf(p.speed_min_mps * p.speed_min_mps + 2 * p.decel_mps2 * 7 * VISION_PATH_STEP_M);
     assert(fabsf(o.speed_mps - end_limit) < 1e-3f);
-    param_defaults(&p);
+    legacy_defaults(&p);
 
     /* Brake lead: the delay distance (speed * lead) is subtracted from the braking distance. */
-    param_defaults(&p);
+    legacy_defaults(&p);
     p.speed_max_mps = 5.0f; p.speed_min_mps = .4f; p.decel_mps2 = 3.0f; p.brake_lead_s = 0;
     make_path(&v, 40, 0, 0, 1);          /* 0.975 m of straight path, end treated as min-speed corner */
     assert(pursuit_step(&v, &p, 5.0f, &o));
@@ -90,7 +98,7 @@ int main(void) {
     /* No lead at standstill: 0 * lead adds nothing. */
     p.brake_lead_s = 0.2f;
     assert(pursuit_step(&v, &p, 0, &o) && fabsf(o.speed_mps - no_lead) < .02f);
-    param_defaults(&p);
+    legacy_defaults(&p);
 
     /* The curvature is clamped to what the wheels can follow. */
     make_path(&v, 40, 0, 0, 1);
@@ -121,7 +129,7 @@ int main(void) {
         float arc0 = o.curvature;
         p.recenter_gain = .5f;
         assert(pursuit_step(&v, &p, 0, &o) && fabsf(o.curvature - arc0) < .05f);
-        param_defaults(&p);
+        legacy_defaults(&p);
     }
 
     /* Steering derivative: the filtered frame-to-frame change of the aim curvature. */
@@ -167,7 +175,7 @@ int main(void) {
     assert(!pursuit_step(&v, &p, 0, &o));
     assert(!pursuit_step(NULL, &p, 0, &o) && !pursuit_step(&v, NULL, 0, &o) && !pursuit_step(&v, &p, 0, NULL));
     /* Turning speed: the planned speed on gentle arcs, boosted toward 0.6 x max speed on sharp ones. */
-    param_defaults(&p);
+    legacy_defaults(&p);
     assert(pursuit_turn_speed(&p, .4f, 0) == .4f && pursuit_turn_speed(&p, .4f, -APP_TURN_KAPPA_LO) == .4f);
     assert(fabsf(pursuit_turn_speed(&p, .4f, APP_TURN_KAPPA_HI) - p.turn_boost * p.speed_max_mps) < 1e-6f);
     assert(pursuit_turn_speed(&p, .4f, -20) == pursuit_turn_speed(&p, .4f, 20));
@@ -180,7 +188,7 @@ int main(void) {
     assert(pursuit_turn_speed(&p, .4f, APP_TURN_KAPPA_HI) == .4f);
     p.turn_boost = 0;
     assert(pursuit_turn_speed(&p, .1f, APP_TURN_KAPPA_HI) == .1f && pursuit_turn_speed(&p, .1f, 20) == .1f);
-    param_defaults(&p);
+    legacy_defaults(&p);
     puts("PASS: pure-pursuit curvature sign/magnitude, aim distance, corner/braking speed plan, refusals");
     return 0;
 }

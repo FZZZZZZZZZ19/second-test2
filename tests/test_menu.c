@@ -105,8 +105,8 @@ int main(void) {
     assert(edit_field(&m, &p, "aim base m", "0.45") && fabsf(p.aim_base_m - .45f) < 1e-6f);
     assert(m.page == MENU_DRIVE && !strcmp(menu_label(&m, m.selected), "aim base m")); /* cursor kept */
     assert(!edit_field(&m, &p, "aim base m", "5") && fabsf(p.aim_base_m - .45f) < 1e-6f);
-    assert(!edit_field(&m, &p, "max speed m/s", "9") && p.speed_max_mps == 1.0f);
-    assert(edit_field(&m, &p, "max speed m/s", "1.5") && fabsf(p.speed_max_mps - 1.5f) < 1e-6f);
+    assert(!edit_field(&m, &p, "max speed m/s", "9") && p.speed_max_mps == 7.0f);
+    assert(edit_field(&m, &p, "max speed m/s", "6.5") && fabsf(p.speed_max_mps - 6.5f) < 1e-6f);
     assert(edit_field(&m, &p, "lat accel m/s2", "4") && p.lat_accel_mps2 == 4);
     assert(edit_field(&m, &p, "brake duty", "0.3") && fabsf(p.brake_duty - .3f) < 1e-6f);
     assert(param_valid(&p));

@@ -79,6 +79,7 @@ static void start_run(float curvature, float speed) {
 static void check_steering_refinements(void) {
     /* Damping: a jump of the aim curvature between frames is led by Kd * d(kappa)/dt, then it settles. */
     reset();
+    g_app_param.steer_kd_s = .03f; /* this check is about the damping itself (the default Kd is now 0) */
     start_run(0, 1.0f);
     follow(30, 0, 1.0f);
     assert(output.curvature_cmd == 0);

@@ -6,7 +6,7 @@
 #define APP_GYRO_TIMEOUT_MS 50u
 #define APP_GYRO_CAL_SAMPLES 800u
 #define APP_YAW_KP_DEFAULT .20f
-#define APP_YAW_KI_DEFAULT .50f
+#define APP_YAW_KI_DEFAULT 1.50f
 #define APP_YAW_GAIN_MAX 20.0f
 #define APP_YAW_CORR_MAX_RADPS 6.0f   /* yaw loop correction on top of the target, +-rad/s */
 #define APP_YAW_INTEGRAL_MAX_RADPS 2.0f /* yaw loop integral limit, +-rad/s */
@@ -20,13 +20,13 @@
 /* Hard turns: the slow wheel stops and the fast wheel jumps to a high speed. */
 #define APP_TURN_KAPPA_LO 3.0f     /* below this curvature the turn rate is v*kappa (follow the arc) */
 #define APP_TURN_KAPPA_HI 8.0f     /* at and above it the turn rate uses the boosted turning speed */
-#define APP_TURN_BOOST_DEFAULT 0.6f /* default of the adjustable turn boost: turning speed as a share of max speed */
+#define APP_TURN_BOOST_DEFAULT 0.1f /* default of the adjustable turn boost: turning speed as a share of max speed */
 #define APP_YAW_KD_DEFAULT 0.0f       /* yaw-loop derivative gain (lead on the rate error), off by default */
 #define APP_YAW_KD_MAX 2.0f
-#define APP_BRAKE_LEAD_DEFAULT 0.0f /* seconds of control/vision delay the brake plan must look ahead for */
+#define APP_BRAKE_LEAD_DEFAULT 0.5f /* seconds of control/vision delay the brake plan must look ahead for */
 #define APP_BRAKE_LEAD_MAX .5f
-#define APP_INNER_REVERSE_DEFAULT 0.35f
-#define APP_OUTER_MAX_DEFAULT 2.0f  /* 外轮最高速度（× 最大速度）；最大几何值 1.75，2.0 相当于不抑制，直行不受影响 */
+#define APP_INNER_REVERSE_DEFAULT 0.02f
+#define APP_OUTER_MAX_DEFAULT 0.35f  /* 外轮最高速度（× 最大速度）；最大几何值 1.75，2.0 相当于不抑制，直行不受影响 */
 #define APP_OUTER_MAX_MIN 0.2f
 #define APP_OUTER_MAX_MAX 2.0f /* 内轮最多反向到外轮的多少倍；0 = 老行为（内轮停、外轮补） */
 #define APP_YAW_D_TAU_S 0.020f        /* low-pass on the error derivative */
@@ -39,10 +39,10 @@
 #define APP_TURN_OUTER_RATIO 1.5f  /* fast-wheel ceiling in a turn, as a multiple of max speed */
 #define APP_TURN_LPF_S 0.040f      /* low-pass on the turn command; 15 ms left medium-frequency wobble */
 /* Steering refinements around the pure-pursuit curvature. */
-#define APP_STEER_KD_DEFAULT_S 0.03f   /* curvature derivative gain, seconds (AuTop-style PD, D part) */
+#define APP_STEER_KD_DEFAULT_S 0.0f   /* curvature derivative gain, seconds (AuTop-style PD, D part) */
 #define APP_STEER_D_TAU_S 0.05f        /* low-pass time constant of the frame-to-frame derivative */
 #define APP_STEER_D_GAP_MS 100u        /* a longer gap between fresh frames (line lost) restarts the derivative */
-#define APP_RECENTER_DEFAULT 0.25f     /* blend of the near-aim curvature into the far-aim curvature */
+#define APP_RECENTER_DEFAULT 0.0f     /* blend of the near-aim curvature into the far-aim curvature */
 #define APP_RECENTER_AIM_M 0.20f       /* near aim distance along the path for the recentering */
 #define APP_LATENCY_MAX_ROT_RAD 1.0f   /* gyro latency compensation is skipped beyond this rotation */
 /* Run start and vision loss. */

@@ -57,6 +57,7 @@ int main(void) {
     /* Beyond 2v/b the slow wheel stops at 0 (never reverses) and the fast wheel carries w*b, capped at 1.5x max speed. */
     MotionPlanState pv = {0};
     p.speed_max_mps = 1.0f;
+    p.outer_max = 2.0f; /* this block tests the pivot cap, not the outer-wheel limit */
     for (int i = 0; i < 400; i++)
         assert(motion_plan_step(&pv, &p, .4f, 50.0f, dt, &t));
     assert(t.limited && t.left_mps == 0);
@@ -95,6 +96,7 @@ int main(void) {
         MotionPlanState rv = {0};
         p.speed_max_mps = 1.0f;
         p.inner_reverse = .35f;
+        p.outer_max = 2.0f; /* geometric outer wheel, no outer limit */
         for (int i = 0; i < 400; i++)
             assert(motion_plan_step(&rv, &p, .4f, 50.0f, dt, &t));
         assert(t.left_mps < 0 && t.right_mps > .4f);
@@ -124,6 +126,7 @@ int main(void) {
     assert(fabsf(f.omega - 8.0f) < 1e-4f && fabsf(f.omega) <= APP_YAW_SLEW_RADPS2 * dt + 1e-6f); /* no real slew limit */
 
     /* Speed ramps with accel / decel: 3 m/s2 for 0.1 s is 0.3 m/s. */
+    p.accel_mps2 = 3.0f; p.decel_mps2 = 3.0f; /* this block checks a 3 m/s2 ramp */
     MotionPlanState r = {0};
     for (int i = 0; i < 20; i++)
         (void)motion_plan_step(&r, &p, 1.0f, 0, dt, &t);

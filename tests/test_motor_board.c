@@ -30,6 +30,7 @@ void board_encoder_init(void) {}
 uint16_t board_encoder_raw16(SideId side) { return raw[side]; }
 int main(void) {
     param_defaults(&g_app_param);
+    g_app_param.duty_limit = .25f; /* these checks were written for the old 25% limit */
     g_app_param.wheel_left_m=g_app_param.wheel_right_m=.0337f;
     g_app_param.track_m=.1666f;
     g_app_param.counts_left=g_app_param.counts_right=2048;
